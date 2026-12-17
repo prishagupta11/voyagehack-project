@@ -11,7 +11,13 @@ from supabase import Client
 from app.agent.loop import run_agent_turn
 from app.auth import get_current_user_id
 from app.db import get_supabase
-from app.repos.conversations import create_conversation, get_conversation
+from app.models import Conversation, Message
+from app.repos.conversations import (
+    create_conversation,
+    get_conversation,
+    list_conversations,
+    list_messages,
+)
 from app.repos.trips import get_trip
 
 logger = logging.getLogger(__name__)
@@ -66,3 +72,22 @@ def chat_stream(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.get("/conversations", response_model=list[Conversation])
+def get_conversations(
+    user_id: UUID = Depends(get_current_user_id),
+    sb: Client = Depends(get_supabase),
+) -> list[Conversation]:
+    return list_conversations(sb, user_id)
+
+
+@router.get("/conversations/{conversation_id}/messages", response_model=list[Message])
+def get_conversation_messages(
+    conversation_id: UUID,
+    user_id: UUID = Depends(get_current_user_id),
+    sb: Client = Depends(get_supabase),
+) -> list[Message]:
+    if not get_conversation(sb, user_id, conversation_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+    return list_messages(sb, user_id, conversation_id)

@@ -5,9 +5,13 @@ export default {
     extend: {
       colors: {
         surface: "#f8fafc",
+        panel: "#ffffff",
         ink: "#0f172a",
+        muted: "#475569",
+        border: "#e2e8f0",
         accent: "#0284c7",
         ok: "#15803d",
+        warn: "#b45309",
         err: "#b91c1c",
       },
       spacing: {

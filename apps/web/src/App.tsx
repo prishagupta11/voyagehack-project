@@ -1,4 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { MessageList } from "./components/MessageList";
+import { TripSwitcher } from "./components/TripSwitcher";
+import { useChatStream } from "./hooks/useChatStream";
+import {
+  API_BASE,
+  createTrip,
+  fetchConversations,
+  fetchMessages,
+  fetchTrips,
+  type ConversationRecord,
+  type TripRecord,
+} from "./lib/api";
 import { ensureAnonSession } from "./lib/supabase";
 
 export interface HealthResponse {
@@ -6,7 +18,6 @@ export interface HealthResponse {
   version: string;
 }
 
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const HEALTH_TIMEOUT_MS = 5000;
 
 async function fetchOnce(baseUrl: string): Promise<HealthResponse> {
@@ -14,9 +25,7 @@ async function fetchOnce(baseUrl: string): Promise<HealthResponse> {
   const timer = setTimeout(() => controller.abort(new Error("Request timed out")), HEALTH_TIMEOUT_MS);
   try {
     const res = await fetch(`${baseUrl}/health`, { signal: controller.signal });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return (await res.json()) as HealthResponse;
   } finally {
     clearTimeout(timer);
@@ -32,29 +41,57 @@ export async function fetchHealth(baseUrl = API_BASE): Promise<HealthResponse> {
 }
 
 export function App() {
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [sessionStatus, setSessionStatus] = useState<string>("Initializing session...");
+  const [token, setToken] = useState<string | null>(null);
+  const [sessionLabel, setSessionLabel] = useState("Connecting...");
+  const [trips, setTrips] = useState<TripRecord[]>([]);
+  const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<ConversationRecord[]>([]);
+  const [loadingInit, setLoadingInit] = useState(true);
+  const [creatingTrip, setCreatingTrip] = useState(false);
+  const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
+  const [mobileTab, setMobileTab] = useState<"chat" | "trip">("chat");
+  const [input, setInput] = useState("");
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const { state, sendMessage, loadHistory, updateProposal } = useChatStream(token, selectedTripId);
+
+  useEffect(() => {
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
-    fetchHealth()
-      .then((data) => {
-        if (active) setHealth(data);
-      })
-      .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "Request failed");
-      });
     ensureAnonSession()
-      .then((session) => {
+      .then(async (session) => {
         if (!active) return;
-        setSessionStatus(
-          session ? `Signed in (${session.user.id.slice(0, 8)})` : "Supabase not configured"
-        );
+        if (!session) {
+          setSessionLabel("Guest (offline auth)");
+          setLoadingInit(false);
+          return;
+        }
+        setToken(session.access_token);
+        setSessionLabel(`Signed in (${session.user.id.slice(0, 6)})`);
+        const [tripList, convList] = await Promise.all([
+          fetchTrips(session.access_token).catch(() => []),
+          fetchConversations(session.access_token).catch(() => []),
+        ]);
+        if (!active) return;
+        setTrips(tripList);
+        if (tripList.length > 0) setSelectedTripId(tripList[0].id);
+        setConversations(convList);
+        setLoadingInit(false);
       })
-      .catch((err: unknown) => {
+      .catch(() => {
         if (active) {
-          setSessionStatus(err instanceof Error ? `Auth error (${err.message})` : "Auth error");
+          setSessionLabel("Auth unavailable");
+          setLoadingInit(false);
         }
       });
     return () => {
@@ -62,25 +99,173 @@ export function App() {
     };
   }, []);
 
-  const isOk = health?.status.toLowerCase() === "ok";
+  async function handleSelectConversation(convId: string | null) {
+    if (!convId || !token) {
+      loadHistory(null, []);
+      return;
+    }
+    const msgs = await fetchMessages(token, convId).catch(() => []);
+    loadHistory(convId, msgs);
+  }
+
+  async function handleNewTrip() {
+    if (!token || creatingTrip) return;
+    setCreatingTrip(true);
+    try {
+      const trip = await createTrip(token, {
+        title: `Trip ${trips.length + 1}`,
+        destination: "Undecided",
+        travellers: 1,
+      });
+      setTrips((prev) => [trip, ...prev]);
+      setSelectedTripId(trip.id);
+      loadHistory(null, []);
+      inputRef.current?.focus();
+    } finally {
+      setCreatingTrip(false);
+    }
+  }
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!input.trim() || state.streaming || !online || !token) return;
+    const text = input;
+    setInput("");
+    void sendMessage(text);
+    inputRef.current?.focus();
+  }
+
+  const activeTrip = trips.find((t) => t.id === selectedTripId) || null;
 
   return (
-    <main className="min-h-screen bg-surface p-page text-ink">
-      <section className="mx-auto max-w-md rounded-lg border border-slate-200 bg-white p-card shadow-sm">
-        <h1 className="text-xl font-semibold text-ink">AI Travel Copilot</h1>
-        <div className="mt-gap space-y-2 text-sm">
-          {error ? (
-            <p className="font-medium text-err">API status: Error ({error})</p>
-          ) : health ? (
-            <p className={isOk ? "font-medium text-ok" : "font-medium text-err"}>
-              API status: {isOk ? "OK" : health.status} (v{health.version})
-            </p>
+    <div className="flex h-screen flex-col bg-surface text-ink">
+      <TripSwitcher
+        trips={trips}
+        selectedTripId={selectedTripId}
+        onSelectTrip={setSelectedTripId}
+        conversations={conversations}
+        selectedConvId={state.conversationId}
+        onSelectConversation={(id) => void handleSelectConversation(id)}
+        onNewTrip={() => void handleNewTrip()}
+        creatingTrip={creatingTrip}
+        online={online}
+        sessionLabel={sessionLabel}
+      />
+
+      <div className="flex border-b border-border bg-panel md:hidden" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === "chat"}
+          onClick={() => setMobileTab("chat")}
+          className={`flex-1 py-2 text-xs font-medium ${
+            mobileTab === "chat" ? "border-b-2 border-accent text-accent" : "text-muted"
+          }`}
+        >
+          Chat
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === "trip"}
+          onClick={() => setMobileTab("trip")}
+          className={`flex-1 py-2 text-xs font-medium ${
+            mobileTab === "trip" ? "border-b-2 border-accent text-accent" : "text-muted"
+          }`}
+        >
+          Trip
+        </button>
+      </div>
+
+      <main className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[1.2fr_1fr]">
+        <section
+          className={`min-h-0 flex-col border-r border-border bg-surface ${
+            mobileTab === "chat" ? "flex" : "hidden md:flex"
+          }`}
+          aria-label="Travel assistant chat"
+        >
+          {loadingInit ? (
+            <div className="flex flex-1 items-center justify-center text-sm text-muted">
+              Loading workspace...
+            </div>
           ) : (
-            <p className="text-slate-500">Checking API status...</p>
+            <MessageList
+              messages={state.messages}
+              streaming={state.streaming}
+              token={token}
+              onQuickReply={(text) => void sendMessage(text)}
+              onProposalUpdated={updateProposal}
+            />
           )}
-          <p className="text-slate-600">Session: {sessionStatus}</p>
-        </div>
-      </section>
-    </main>
+
+          {state.error && (
+            <div
+              role="alert"
+              className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-err"
+            >
+              <span>{state.error}</span>
+              {state.lastUserText && (
+                <button
+                  type="button"
+                  onClick={() => void sendMessage(state.lastUserText!)}
+                  className="font-semibold underline"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
+
+          <form
+            onSubmit={handleSubmit}
+            className="flex items-center gap-2 border-t border-border bg-panel p-3"
+          >
+            <label htmlFor="chat-input" className="sr-only">
+              Message travel assistant
+            </label>
+            <input
+              ref={inputRef}
+              id="chat-input"
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={online ? "Ask about destinations, flights, hotels..." : "You are offline"}
+              disabled={!online || state.streaming}
+              className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              disabled={!online || state.streaming || !input.trim() || !token}
+              className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {state.streaming ? "Sending..." : "Send"}
+            </button>
+          </form>
+        </section>
+
+        <aside
+          className={`min-h-0 flex-col overflow-y-auto bg-panel p-card ${
+            mobileTab === "trip" ? "flex" : "hidden md:flex"
+          }`}
+          aria-label="Trip summary"
+        >
+          <h2 className="text-sm font-semibold text-ink">Trip Overview</h2>
+          {activeTrip ? (
+            <div className="mt-3 space-y-2 rounded-lg border border-border bg-surface p-4 text-sm">
+              <p className="font-semibold text-ink">{activeTrip.title}</p>
+              <p className="text-muted">Destination: {activeTrip.destination}</p>
+              <p className="text-muted">Status: {activeTrip.status}</p>
+              <p className="text-xs text-muted">
+                Itinerary, map, and budget panels will appear here in Phases 5–6.
+              </p>
+            </div>
+          ) : (
+            <p className="mt-3 text-sm text-muted">
+              Select a trip or click &ldquo;New trip&rdquo; to start organizing your itinerary.
+            </p>
+          )}
+        </aside>
+      </main>
+    </div>
   );
 }

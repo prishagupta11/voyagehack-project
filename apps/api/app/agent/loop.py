@@ -81,6 +81,42 @@ def _summarize_result(name: str, res: Any) -> str:
     return raw[:140] + ("..." if len(raw) > 140 else "")
 
 
+def _tool_label(name: str, args: dict[str, Any]) -> str:
+    dest = args.get("destination") or args.get("query") or ""
+    suffix = f" in {dest}" if dest else ""
+    labels = {
+        "search_hotels": f"Searching hotels{suffix}...",
+        "search_flights": f"Searching flights{suffix}...",
+        "search_transfers": f"Searching transfers{suffix}...",
+        "search_activities": f"Searching activities{suffix}...",
+        "search_places": f"Searching places{suffix}...",
+        "get_place_details": "Fetching place details...",
+        "nearby_amenities": "Checking nearby amenities...",
+        "route_matrix": "Computing travel times...",
+        "compute_route": "Computing route...",
+        "get_quote": "Checking live quote...",
+        "estimate_trip_cost": "Estimating trip cost...",
+        "book_trip": "Preparing booking proposal...",
+        "cancel_booking": "Preparing cancellation proposal...",
+        "modify_booking": "Preparing modification proposal...",
+        "rebook": "Preparing rebooking proposal...",
+        "apply_itinerary_change": "Preparing itinerary update...",
+        "save_preferences": "Saving preferences...",
+    }
+    return labels.get(name, f"Running {name}...")
+
+
+def _derive_suggestions(text: str) -> list[str]:
+    low = text.lower()
+    if "budget" in low:
+        return ["Budget-friendly", "Mid-range", "Luxury"]
+    if "pace" in low:
+        return ["Relaxed", "Balanced", "Packed"]
+    if "interest" in low or "prefer" in low or "like to do" in low:
+        return ["Beaches & Nature", "Food & Culture", "Adventure & Sightseeing"]
+    return []
+
+
 def run_agent_turn(
     sb: Client,
     user_id: UUID,
@@ -128,11 +164,14 @@ def run_agent_turn(
         if not calls:
             final_text = _extract_text(response)
             if final_text:
-                yield {"type": "text_delta", "data": {"text": final_text}}
+                yield {
+                    "type": "text_delta",
+                    "data": {"text": final_text, "suggestions": _derive_suggestions(final_text)},
+                }
             break
 
-        for name, _args in calls:
-            yield {"type": "tool_start", "data": {"name": name}}
+        for name, args in calls:
+            yield {"type": "tool_start", "data": {"name": name, "label": _tool_label(name, args)}}
 
         results: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
         pool = ThreadPoolExecutor(max_workers=min(4, len(calls)))
