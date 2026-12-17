@@ -32,6 +32,46 @@ export interface TripWithItemsRecord extends TripRecord {
   items: TripItemRecord[];
 }
 
+export interface BookingRecord {
+  id: string;
+  trip_id: string;
+  item_id: string | null;
+  provider: string;
+  provider_ref: string;
+  status: "confirmed" | "cancelled" | "modified";
+  price: string;
+  currency: string;
+  voucher: Record<string, unknown>;
+  policy: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface TripEventRecord {
+  id: string;
+  trip_id: string;
+  kind: string;
+  detail: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface BudgetSummary {
+  budget_total: string | null;
+  planned: string;
+  booked: string;
+  remaining: string | null;
+  over_budget: boolean;
+  by_category: Record<string, string>;
+  currency: string;
+}
+
+export interface DashboardResponse {
+  trip: TripRecord & { start_date?: string | null; end_date?: string | null };
+  items: TripItemRecord[];
+  bookings: BookingRecord[];
+  budget: BudgetSummary;
+  events: TripEventRecord[];
+}
+
 export interface ConversationRecord {
   id: string;
   user_id: string;
@@ -87,6 +127,33 @@ export function fetchTrips(token: string): Promise<TripRecord[]> {
 
 export function fetchTripDetail(token: string, tripId: string): Promise<TripWithItemsRecord> {
   return apiJson<TripWithItemsRecord>(`/api/trips/${tripId}`, token);
+}
+
+export function fetchDashboard(token: string, tripId: string): Promise<DashboardResponse> {
+  return apiJson<DashboardResponse>(`/api/trips/${tripId}/dashboard`, token);
+}
+
+export async function openVoucher(token: string, bookingId: string): Promise<void> {
+  const popup = window.open("", "_blank");
+  if (popup) popup.opener = null;
+  try {
+    const res = await fetch(`${API_BASE}/api/bookings/${bookingId}/voucher`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error(`Voucher failed (HTTP ${res.status})`);
+    const htmlText = await res.text();
+    const blob = new Blob([htmlText], { type: "text/html" });
+    const url = URL.createObjectURL(blob);
+    if (popup && !popup.closed) {
+      popup.location.href = url;
+    } else {
+      window.open(url, "_blank", "noopener");
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  } catch (err) {
+    if (popup && !popup.closed) popup.close();
+    throw err;
+  }
 }
 
 export function createTrip(

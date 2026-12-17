@@ -21,6 +21,22 @@ def list_bookings(sb: Client, user_id: UUID, trip_id: UUID) -> list[Booking] | N
     return [Booking.model_validate(row) for row in (resp.data or [])]
 
 
+def get_booking(sb: Client, user_id: UUID, booking_id: UUID) -> Booking | None:
+    resp = (
+        sb.table("bookings")
+        .select("*")
+        .eq("id", str(booking_id))
+        .maybe_single()
+        .execute()
+    )
+    if not resp or not resp.data:
+        return None
+    booking = Booking.model_validate(resp.data)
+    if not get_trip(sb, user_id, booking.trip_id):
+        return None
+    return booking
+
+
 def get_booking_by_ref(sb: Client, user_id: UUID, trip_id: UUID, provider_ref: str) -> Booking | None:
     if not get_trip(sb, user_id, trip_id):
         return None

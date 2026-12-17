@@ -22,6 +22,10 @@ from app.tools.travel_provider import TravelProvider
 MAX_TOOL_ITERATIONS = 8
 TOOL_TIMEOUT_SECONDS = 15.0
 
+_CONTEXT_TOOLS = frozenset(
+    {"build_itinerary", "list_bookings", "get_booking", "get_voucher", "answer_booking_question"}
+)
+
 _SAVE_PREFS_DECL: dict[str, Any] = {
     "name": "save_preferences",
     "description": "Save confirmed traveller preferences (interests, pace, constraints, currency).",
@@ -178,7 +182,7 @@ def run_agent_turn(
         try:
             futures: dict[int, Any] = {}
             for idx, (name, args) in enumerate(calls):
-                if name not in CONSEQUENTIAL_TOOLS and name not in ("save_preferences", "build_itinerary"):
+                if name not in CONSEQUENTIAL_TOOLS and name != "save_preferences" and name not in _CONTEXT_TOOLS:
                     futures[idx] = pool.submit(call_tool, name, args)
 
             for idx, (name, args) in enumerate(calls):
@@ -201,16 +205,16 @@ def run_agent_turn(
                             "type": "proposal",
                             "data": {"pending_action": action.model_dump(mode="json")},
                         }
-                    elif name == "build_itinerary":
-                        from app.tools.itinerary import build_itinerary
+                    elif name in _CONTEXT_TOOLS:
+                        ctx_args = {**args}
+                        if name in ("build_itinerary", "list_bookings") and trip_id and not ctx_args.get("trip_id"):
+                            ctx_args["trip_id"] = str(trip_id)
+                        from app.tools.registry import TOOLS
 
-                        bi_args = {**args}
-                        if trip_id and not bi_args.get("trip_id"):
-                            bi_args["trip_id"] = str(trip_id)
-                        res = build_itinerary(
-                            **bi_args, sb=sb, user_id=user_id
-                        ).model_dump(mode="json")
-                        if trip_id:
+                        res = TOOLS[name].fn(**ctx_args, sb=sb, user_id=user_id)
+                        if hasattr(res, "model_dump"):
+                            res = res.model_dump(mode="json")
+                        if name == "build_itinerary" and trip_id:
                             yield {"type": "trip_update", "data": {"trip_id": str(trip_id)}}
                     else:
                         res = futures[idx].result(timeout=tool_timeout)

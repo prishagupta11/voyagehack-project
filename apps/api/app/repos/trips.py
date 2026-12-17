@@ -2,7 +2,7 @@ from uuid import UUID
 
 from supabase import Client
 
-from app.models import Trip, TripCreate
+from app.models import Trip, TripCreate, TripStatus
 
 
 def list_trips(sb: Client, user_id: UUID) -> list[Trip]:
@@ -27,3 +27,16 @@ def create_trip(sb: Client, user_id: UUID, data: TripCreate) -> Trip:
     payload["user_id"] = str(user_id)
     resp = sb.table("trips").insert(payload).execute()
     return Trip.model_validate(resp.data[0])
+
+
+def update_trip_status(sb: Client, user_id: UUID, trip_id: UUID, status: TripStatus) -> Trip | None:
+    if not get_trip(sb, user_id, trip_id):
+        return None
+    resp = (
+        sb.table("trips")
+        .update({"status": status})
+        .eq("id", str(trip_id))
+        .eq("user_id", str(user_id))
+        .execute()
+    )
+    return Trip.model_validate(resp.data[0]) if resp and resp.data else None

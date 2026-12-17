@@ -4,6 +4,15 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.tools.bookings_read import (
+    AnswerBookingQuestionInput,
+    BookingIdInput,
+    TripBookingsInput,
+    answer_booking_question,
+    get_booking_tool,
+    get_voucher_tool,
+    list_bookings_tool,
+)
 from app.tools.cost import EstimateTripCostInput, estimate_trip_cost
 from app.tools.discover import (
     AreaInsightsInput,
@@ -157,6 +166,26 @@ TOOLS: dict[str, ToolSpec] = {
         fn=build_itinerary,
         input_model=BuildItineraryInput,
         description="Build a deterministic route-aware day-by-day itinerary anchored on a hotel.",
+    ),
+    "list_bookings": ToolSpec(
+        fn=list_bookings_tool,
+        input_model=TripBookingsInput,
+        description="List bookings for a trip.",
+    ),
+    "get_booking": ToolSpec(
+        fn=get_booking_tool,
+        input_model=BookingIdInput,
+        description="Get a single booking by booking_id.",
+    ),
+    "get_voucher": ToolSpec(
+        fn=get_voucher_tool,
+        input_model=BookingIdInput,
+        description="Get the stored voucher and policy for a booking_id.",
+    ),
+    "answer_booking_question": ToolSpec(
+        fn=answer_booking_question,
+        input_model=AnswerBookingQuestionInput,
+        description="Answer a question strictly from stored booking and policy JSON.",
     ),
 }
 

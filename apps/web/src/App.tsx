@@ -1,17 +1,17 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ItineraryPanel } from "./components/ItineraryPanel";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { DashboardTabs } from "./components/DashboardTabs";
 import { MessageList } from "./components/MessageList";
-import { TripMap } from "./components/TripMap";
 import { TripSwitcher } from "./components/TripSwitcher";
 import { useChatStream } from "./hooks/useChatStream";
 import {
   API_BASE,
   createTrip,
   fetchConversations,
+  fetchDashboard,
   fetchMessages,
-  fetchTripDetail,
   fetchTrips,
   type ConversationRecord,
+  type DashboardResponse,
   type TripItemRecord,
   type TripRecord,
 } from "./lib/api";
@@ -49,7 +49,9 @@ export function App() {
   const [sessionLabel, setSessionLabel] = useState("Connecting...");
   const [trips, setTrips] = useState<TripRecord[]>([]);
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
-  const [tripItems, setTripItems] = useState<TripItemRecord[]>([]);
+  const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
+  const [dashboardLoading, setDashboardLoading] = useState(false);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [activeDay, setActiveDay] = useState(0);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<ConversationRecord[]>([]);
@@ -59,28 +61,38 @@ export function App() {
   const [mobileTab, setMobileTab] = useState<"chat" | "trip">("chat");
   const [input, setInput] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const dashSeqRef = useRef(0);
 
   const { state, sendMessage, loadHistory, updateProposal } = useChatStream(token, selectedTripId);
 
-  useEffect(() => {
+  const refreshDashboard = useCallback(() => {
+    const reqId = ++dashSeqRef.current;
     if (!token || !selectedTripId) {
-      setTripItems([]);
+      setDashboard(null);
+      setDashboardLoading(false);
+      setDashboardError(null);
       return;
     }
-    let active = true;
-    fetchTripDetail(token, selectedTripId)
-      .then((detail) => {
-        if (!active) return;
-        setTripItems(detail.items);
+    setDashboardLoading(true);
+    setDashboardError(null);
+    fetchDashboard(token, selectedTripId)
+      .then((data) => {
+        if (dashSeqRef.current !== reqId) return;
+        setDashboard(data);
         setActiveDay(0);
       })
-      .catch(() => {
-        if (active) setTripItems([]);
+      .catch((err: unknown) => {
+        if (dashSeqRef.current !== reqId) return;
+        setDashboardError(err instanceof Error ? err.message : "Failed to load dashboard");
+      })
+      .finally(() => {
+        if (dashSeqRef.current === reqId) setDashboardLoading(false);
       });
-    return () => {
-      active = false;
-    };
-  }, [token, selectedTripId, state.tripUpdateCount]);
+  }, [token, selectedTripId]);
+
+  useEffect(() => {
+    refreshDashboard();
+  }, [refreshDashboard, state.tripUpdateCount]);
 
   useEffect(() => {
     const onOnline = () => setOnline(true);
@@ -221,7 +233,10 @@ export function App() {
               streaming={state.streaming}
               token={token}
               onQuickReply={(text) => void sendMessage(text)}
-              onProposalUpdated={updateProposal}
+              onProposalUpdated={(action) => {
+                updateProposal(action);
+                refreshDashboard();
+              }}
             />
           )}
 
@@ -276,31 +291,29 @@ export function App() {
           }`}
           aria-label="Trip summary"
         >
-          <h2 className="text-sm font-semibold text-ink">Trip Overview</h2>
-          {activeTrip ? (
-            <div className="space-y-4">
-              <div className="space-y-1 rounded-lg border border-border bg-surface p-3 text-sm">
-                <p className="font-semibold text-ink">{activeTrip.title}</p>
-                <p className="text-xs text-muted">
-                  Destination: {activeTrip.destination} · Status: {activeTrip.status}
-                </p>
-              </div>
-              <TripMap
-                items={tripItems.filter((i) => i.day_index === activeDay)}
-                selectedItemId={selectedItemId}
-                onSelectItem={(item) => setSelectedItemId(item.id)}
-              />
-              <ItineraryPanel
-                items={tripItems}
-                activeDay={activeDay}
-                onSelectDay={(day) => {
-                  setActiveDay(day);
-                  setSelectedItemId(null);
-                }}
-                selectedItemId={selectedItemId}
-                onSelectItem={(item) => setSelectedItemId(item.id)}
-              />
+          <h2 className="text-sm font-semibold text-ink">Trip Dashboard</h2>
+          {dashboardError ? (
+            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-err">
+              <p>{dashboardError}</p>
+              <button
+                type="button"
+                onClick={refreshDashboard}
+                className="mt-2 font-semibold underline"
+              >
+                Retry
+              </button>
             </div>
+          ) : dashboard && dashboard.trip.id === selectedTripId ? (
+            <DashboardTabs
+              dashboard={dashboard}
+              token={token}
+              activeDay={activeDay}
+              onSelectDay={setActiveDay}
+              selectedItemId={selectedItemId}
+              onSelectItem={(item: TripItemRecord | null) => setSelectedItemId(item?.id ?? null)}
+            />
+          ) : activeTrip && dashboardLoading ? (
+            <p className="text-xs text-muted">Loading trip dashboard...</p>
           ) : (
             <p className="text-sm text-muted">
               Select a trip or click &ldquo;New trip&rdquo; to start organizing your itinerary.

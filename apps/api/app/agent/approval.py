@@ -15,8 +15,8 @@ from app.repos.pending_actions import (
     update_pending_action_status,
 )
 from app.repos.trip_events import create_trip_event
-from app.repos.trip_items import create_trip_item
-from app.repos.trips import get_trip
+from app.repos.trip_items import create_trip_item, get_trip_item, update_trip_item_status
+from app.repos.trips import get_trip, update_trip_status
 from app.tools.travel_provider import TravelProvider, TravellerInfo
 
 CONSEQUENTIAL_TOOLS = frozenset(
@@ -26,16 +26,17 @@ CONSEQUENTIAL_TOOLS = frozenset(
 APPROVAL_TOOL_DECLARATIONS: list[dict[str, Any]] = [
     {
         "name": "book_trip",
-        "description": "Propose booking a travel offer (requires user approval before execution).",
+        "description": "Propose booking one or more travel offers (requires user approval before execution).",
         "parameters": {
             "type": "object",
             "properties": {
                 "trip_id": {"type": "string"},
                 "offer_id": {"type": "string"},
+                "items": {"type": "array", "items": {"type": "object"}},
                 "traveller_name": {"type": "string"},
                 "traveller_email": {"type": "string"},
             },
-            "required": ["trip_id", "offer_id", "traveller_name", "traveller_email"],
+            "required": ["trip_id", "traveller_name", "traveller_email"],
         },
     },
     {
@@ -125,17 +126,45 @@ def propose_action(
 
     payload: dict[str, Any] = {**args, "trip_id": str(trip_id)}
     if kind == "book_trip":
-        offer_id = _require_str(args, "offer_id")
         TravellerInfo(
             name=_require_str(args, "traveller_name"),
             email=_require_str(args, "traveller_email"),
         )
-        quote = provider.get_quote(offer_id)
-        if not quote.available:
-            raise ValueError(f"Offer unavailable: {quote.reason}")
-        payload["quoted_price"] = str(quote.price)
-        payload["currency"] = quote.currency
-        summary = f"Book {offer_id} for {quote.price} {quote.currency} (simulated)"
+        raw_items = args.get("items")
+        book_items = (
+            raw_items
+            if isinstance(raw_items, list) and raw_items
+            else [{"offer_id": _require_str(args, "offer_id")}]
+        )
+        quoted_items: list[dict[str, Any]] = []
+        total = Decimal("0.00")
+        currency: str | None = None
+        parts: list[str] = []
+        for entry in book_items:
+            oid = _require_str(entry, "offer_id")
+            raw_item_id = entry.get("item_id")
+            if raw_item_id is not None and not get_trip_item(sb, trip_id, UUID(str(raw_item_id))):
+                raise ValueError(f"Item {raw_item_id} does not belong to trip")
+            quote = provider.get_quote(oid)
+            if not quote.available:
+                raise ValueError(f"Offer {oid} unavailable: {quote.reason}")
+            if currency is not None and quote.currency != currency:
+                raise ValueError("Mixed currencies in a single booking proposal are not supported")
+            total += quote.price
+            currency = quote.currency
+            quoted_items.append(
+                {
+                    "offer_id": oid,
+                    "item_id": str(raw_item_id) if raw_item_id else None,
+                    "quoted_price": str(quote.price),
+                    "currency": quote.currency,
+                }
+            )
+            parts.append(f"{oid} ({quote.price} {quote.currency})")
+        payload["items"] = quoted_items
+        payload["quoted_price"] = str(total)
+        payload["currency"] = currency or "INR"
+        summary = f"Book {', '.join(parts)} — total {total} {payload['currency']} (simulated)"
     elif kind == "cancel_booking":
         ref = _require_str(args, "provider_ref")
         booking = get_booking_by_ref(sb, user_id, trip_id, ref)
@@ -233,9 +262,13 @@ def approve_action(
     p = claimed.payload
     completed_steps: list[str] = []
     try:
-        if claimed.kind in ("book_trip", "rebook"):
-            offer_id = p["offer_id"] if claimed.kind == "book_trip" else p["new_offer_id"]
-            _check_quote_threshold(provider, offer_id, Decimal(str(p["quoted_price"])))
+        if claimed.kind == "rebook":
+            _check_quote_threshold(provider, p["new_offer_id"], Decimal(str(p["quoted_price"])))
+            completed_steps.append("quote_checked")
+        elif claimed.kind == "book_trip":
+            book_items = p.get("items") or [{"offer_id": p["offer_id"], "quoted_price": p["quoted_price"]}]
+            for entry in book_items:
+                _check_quote_threshold(provider, entry["offer_id"], Decimal(str(entry["quoted_price"])))
             completed_steps.append("quote_checked")
         result = _execute_payload(sb, user_id, claimed, provider, completed_steps)
     except Exception as exc:
@@ -269,23 +302,77 @@ def _execute_payload(
     p = action.payload
     if action.kind == "book_trip":
         traveller = TravellerInfo(name=p["traveller_name"], email=p["traveller_email"])
-        pb = provider.book(p["offer_id"], traveller)
-        completed_steps.append("provider_booked")
-        row = create_booking(
-            sb,
-            user_id,
-            action.trip_id,
-            None,
-            "mock",
-            pb.provider_ref,
-            pb.status,
-            pb.price,
-            pb.currency,
-            pb.voucher,
-            pb.policy.model_dump(mode="json"),
-        )
-        completed_steps.append("booking_saved")
-        return row.model_dump(mode="json") if row else {}
+        book_items = p.get("items") or [{"offer_id": p["offer_id"], "item_id": p.get("item_id")}]
+        prior_item_statuses: list[tuple[UUID, Any]] = []
+        for entry in book_items:
+            if entry.get("item_id"):
+                item_uuid = UUID(str(entry["item_id"]))
+                existing_item = get_trip_item(sb, action.trip_id, item_uuid)
+                if not existing_item:
+                    raise ValueError(f"Item {item_uuid} does not belong to trip")
+                prior_item_statuses.append((item_uuid, existing_item.status))
+
+        booked: list[list[Any]] = []  # [provider_ref, saved_row_or_None]
+        confirmed_items: list[tuple[UUID, Any]] = []
+        try:
+            for entry in book_items:
+                oid = entry["offer_id"]
+                pb = provider.book(oid, traveller)
+                rec: list[Any] = [pb.provider_ref, None]
+                booked.append(rec)
+                item_uuid = UUID(str(entry["item_id"])) if entry.get("item_id") else None
+                voucher = {
+                    **pb.voucher,
+                    "title": pb.title,
+                    "traveller_name": traveller.name,
+                    "traveller_email": traveller.email,
+                }
+                row = create_booking(
+                    sb,
+                    user_id,
+                    action.trip_id,
+                    item_uuid,
+                    "mock",
+                    pb.provider_ref,
+                    pb.status,
+                    pb.price,
+                    pb.currency,
+                    voucher,
+                    pb.policy.model_dump(mode="json"),
+                )
+                if not row:
+                    raise ValueError(f"Failed to persist booking for {pb.provider_ref}")
+                rec[1] = row
+            for item_uuid, prev_status in prior_item_statuses:
+                update_trip_item_status(sb, action.trip_id, item_uuid, "confirmed")
+                confirmed_items.append((item_uuid, prev_status))
+            update_trip_status(sb, user_id, action.trip_id, "booked")
+            completed_steps.append("all_items_booked")
+            return {"bookings": [r[1].model_dump(mode="json") for r in booked]}
+        except Exception as exc:
+            cancel_errors: list[str] = []
+            for ref, row in booked:
+                try:
+                    provider.cancel(ref)
+                except Exception as cancel_exc:
+                    cancel_errors.append(f"{ref}: {cancel_exc}")
+                    continue
+                if row:
+                    try:
+                        update_booking_status(sb, row.id, "cancelled")
+                    except Exception as db_exc:
+                        cancel_errors.append(f"{ref} db: {db_exc}")
+            for item_uuid, prev_status in confirmed_items:
+                try:
+                    update_trip_item_status(sb, action.trip_id, item_uuid, prev_status)
+                except Exception as item_exc:
+                    cancel_errors.append(f"item {item_uuid}: {item_exc}")
+            completed_steps.append("rollback_incomplete" if cancel_errors else "rolled_back")
+            if cancel_errors:
+                raise ValueError(
+                    f"Booking failed ({exc}); rollback incomplete: {'; '.join(cancel_errors)}"
+                ) from exc
+            raise ValueError(f"Booking failed and was rolled back: {exc}") from exc
     if action.kind == "cancel_booking":
         res = provider.cancel(p["provider_ref"])
         completed_steps.append("provider_cancelled")

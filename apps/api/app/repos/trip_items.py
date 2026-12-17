@@ -2,7 +2,7 @@ from uuid import UUID
 
 from supabase import Client
 
-from app.models import TripItem, TripItemCreate
+from app.models import TripItem, TripItemCreate, TripItemStatus
 from app.repos.trips import get_trip
 
 
@@ -29,3 +29,28 @@ def create_trip_item(
     payload["trip_id"] = str(trip_id)
     resp = sb.table("trip_items").insert(payload).execute()
     return TripItem.model_validate(resp.data[0])
+
+
+def get_trip_item(sb: Client, trip_id: UUID, item_id: UUID) -> TripItem | None:
+    resp = (
+        sb.table("trip_items")
+        .select("*")
+        .eq("id", str(item_id))
+        .eq("trip_id", str(trip_id))
+        .maybe_single()
+        .execute()
+    )
+    return TripItem.model_validate(resp.data) if resp and resp.data else None
+
+
+def update_trip_item_status(
+    sb: Client, trip_id: UUID, item_id: UUID, status: TripItemStatus
+) -> TripItem | None:
+    resp = (
+        sb.table("trip_items")
+        .update({"status": status})
+        .eq("id", str(item_id))
+        .eq("trip_id", str(trip_id))
+        .execute()
+    )
+    return TripItem.model_validate(resp.data[0]) if resp and resp.data else None
