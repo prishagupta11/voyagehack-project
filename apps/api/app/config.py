@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_anon_key: str = ""
     supabase_service_key: str = ""
+    google_maps_api_key: str = ""
 
     model_config = SettingsConfigDict(
         env_file=ROOT_ENV,

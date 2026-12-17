@@ -1,0 +1,269 @@
+[
+  {
+    "id": "flt-del-goa-1",
+    "category": "flight",
+    "destination": "Goa",
+    "origin": "DEL",
+    "title": "IndiGo 6E-2041 DEL -> GOI",
+    "price": "5400.00",
+    "currency": "INR",
+    "policy": {"kind": "free_until", "free_until_days": 7, "refund_ratio": "1.0", "description": "Free cancellation up to 7 days before departure"},
+    "details": {"airline": "IndiGo", "duration_min": 155, "stops": 0}
+  },
+  {
+    "id": "flt-bom-goa-price-change",
+    "category": "flight",
+    "destination": "Goa",
+    "origin": "BOM",
+    "title": "Air India AI-661 BOM -> GOI",
+    "price": "4200.00",
+    "currency": "INR",
+    "policy": {"kind": "partial", "free_until_days": 0, "refund_ratio": "0.75", "description": "75% refundable on cancellation"},
+    "details": {"airline": "Air India", "duration_min": 75, "stops": 0}
+  },
+  {
+    "id": "htl-goa-1",
+    "category": "hotel",
+    "destination": "Goa",
+    "title": "Taj Fort Aguada Resort & Spa",
+    "price": "14500.00",
+    "currency": "INR",
+    "policy": {"kind": "free_until", "free_until_days": 3, "refund_ratio": "1.0", "description": "Free cancellation up to 3 days before check-in"},
+    "details": {"area": "Sinquerim", "rating": 4.8}
+  },
+  {
+    "id": "trf-goa-1",
+    "category": "transfer",
+    "destination": "Goa",
+    "title": "GOI Airport Private Sedan Transfer",
+    "price": "1600.00",
+    "currency": "INR",
+    "policy": {"kind": "free_until", "free_until_days": 1, "refund_ratio": "1.0", "description": "Free cancellation up to 24 hours before pickup"},
+    "details": {"vehicle": "Sedan"}
+  },
+  {
+    "id": "act-goa-1",
+    "category": "activity",
+    "destination": "Goa",
+    "title": "Old Goa Heritage & Spice Plantation Tour",
+    "price": "2200.00",
+    "currency": "INR",
+    "policy": {"kind": "partial", "free_until_days": 0, "refund_ratio": "0.50", "description": "50% refundable"},
+    "details": {"duration_hr": 5}
+  },
+  {
+    "id": "flt-del-jai-1",
+    "category": "flight",
+    "destination": "Jaipur",
+    "origin": "DEL",
+    "title": "Alliance Air 9I-643 DEL -> JAI",
+    "price": "3400.00",
+    "currency": "INR",
+    "policy": {"kind": "none", "free_until_days": 0, "refund_ratio": "0.0", "description": "Non-refundable fare"},
+    "details": {"airline": "Alliance Air", "duration_min": 65, "stops": 0}
+  },
+  {
+    "id": "htl-jai-1",
+    "category": "hotel",
+    "destination": "Jaipur",
+    "title": "Rambagh Palace Heritage Stay",
+    "price": "22000.00",
+    "currency": "INR",
+    "policy": {"kind": "free_until", "free_until_days": 5, "refund_ratio": "1.0", "description": "Free cancellation up to 5 days before check-in"},
+    "details": {"area": "Bhawani Singh Rd", "rating": 4.9}
+  },
+  {
+    "id": "trf-jai-1",
+    "category": "transfer",
+    "destination": "Jaipur",
+    "title": "JAI Airport Private SUV",
+    "price": "1200.00",
+    "currency": "INR",
+    "policy": {"kind": "free_until", "free_until_days": 1, "refund_ratio": "1.0", "description": "Free cancellation up to 24 hours"},
+    "details": {"vehicle": "SUV"}
+  },
+  {
+    "id": "act-jai-1",
+    "category": "activity",
+    "destination": "Jaipur",
+    "title": "Amber Fort & Pink City Guided Walk",
+    "price": "1800.00",
+    "currency": "INR",
+    "policy": {"kind": "partial", "free_until_days": 0, "refund_ratio": "0.80", "description": "80% refundable"},
+    "details": {"duration_hr": 4}
+  },
+  {
+    "id": "flt-blr-dps-1",
+    "category": "flight",
+    "destination": "Bali",
+    "origin": "BLR",
+    "title": "Batik Air OD-205 BLR -> DPS",
+    "price": "26500.00",
+    "currency": "INR",
+    "policy": {"kind": "partial", "free_until_days": 0, "refund_ratio": "0.60", "description": "60% refundable"},
+    "details": {"airline": "Batik Air", "duration_min": 420, "stops": 1}
+  },
+  {
+    "id": "htl-bali-1",
+    "category": "hotel",
+    "destination": "Bali",
+    "title": "Alila Ubud Sanctuary Villa",
+    "price": "18500.00",
+    "currency": "INR",
+    "policy": {"kind": "free_until", "free_until_days": 7, "refund_ratio": "1.0", "description": "Free cancellation up to 7 days before check-in"},
+    "details": {"area": "Ubud", "rating": 4.8}
+  },
+  {
+    "id": "trf-bali-1",
+    "category": "transfer",
+    "destination": "Bali",
+    "title": "DPS Airport to Ubud Private Car",
+    "price": "2100.00",
+    "currency": "INR",
+    "policy": {"kind": "free_until", "free_until_days": 1, "refund_ratio": "1.0", "description": "Free cancellation up to 24 hours"},
+    "details": {"vehicle": "MPV"}
+  },
+  {
+    "id": "act-bali-1",
+    "category": "activity",
+    "destination": "Bali",
+    "title": "Tegallalang Rice Terrace & Tirta Empul",
+    "price": "3200.00",
+    "currency": "INR",
+    "policy": {"kind": "free_until", "free_until_days": 2, "refund_ratio": "1.0", "description": "Free cancellation up to 2 days before"},
+    "details": {"duration_hr": 6}
+  },
+  {
+    "id": "flt-bom-dxb-1",
+    "category": "flight",
+    "destination": "Dubai",
+    "origin": "BOM",
+    "title": "Emirates EK-501 BOM -> DXB",
+    "price": "21000.00",
+    "currency": "INR",
+    "policy": {"kind": "partial", "free_until_days": 0, "refund_ratio": "0.85", "description": "85% refundable"},
+    "details": {"airline": "Emirates", "duration_min": 195, "stops": 0}
+  },
+  {
+    "id": "htl-dxb-1",
+    "category": "hotel",
+    "destination": "Dubai",
+    "title": "Address Downtown Dubai",
+    "price": "29000.00",
+    "currency": "INR",
+    "policy": {"kind": "free_until", "free_until_days": 3, "refund_ratio": "1.0", "description": "Free cancellation up to 3 days before check-in"},
+    "details": {"area": "Downtown", "rating": 4.9}
+  },
+  {
+    "id": "trf-dxb-1",
+    "category": "transfer",
+    "destination": "Dubai",
+    "title": "DXB Airport Chauffeur Sedan",
+    "price": "3500.00",
+    "currency": "INR",
+    "policy": {"kind": "free_until", "free_until_days": 1, "refund_ratio": "1.0", "description": "Free cancellation up to 24 hours"},
+    "details": {"vehicle": "Executive Sedan"}
+  },
+  {
+    "id": "act-dxb-1",
+    "category": "activity",
+    "destination": "Dubai",
+    "title": "Desert Safari & Burj Khalifa At The Top",
+    "price": "6500.00",
+    "currency": "INR",
+    "policy": {"kind": "none", "free_until_days": 0, "refund_ratio": "0.0", "description": "Non-refundable combo ticket"},
+    "details": {"duration_hr": 6}
+  },
+  {
+    "id": "flt-del-cdg-1",
+    "category": "flight",
+    "destination": "Paris",
+    "origin": "DEL",
+    "title": "Air France AF-225 DEL -> CDG",
+    "price": "58000.00",
+    "currency": "INR",
+    "policy": {"kind": "partial", "free_until_days": 0, "refund_ratio": "0.70", "description": "70% refundable"},
+    "details": {"airline": "Air France", "duration_min": 540, "stops": 0}
+  },
+  {
+    "id": "htl-paris-sold-out",
+    "category": "hotel",
+    "destination": "Paris",
+    "title": "Hotel Le Marais Boutique",
+    "price": "24000.00",
+    "currency": "INR",
+    "policy": {"kind": "free_until", "free_until_days": 5, "refund_ratio": "1.0", "description": "Free cancellation up to 5 days before check-in"},
+    "details": {"area": "Le Marais", "rating": 4.7}
+  },
+  {
+    "id": "htl-paris-2",
+    "category": "hotel",
+    "destination": "Paris",
+    "title": "Pullman Paris Tour Eiffel",
+    "price": "31000.00",
+    "currency": "INR",
+    "policy": {"kind": "free_until", "free_until_days": 3, "refund_ratio": "1.0", "description": "Free cancellation up to 3 days before check-in"},
+    "details": {"area": "15th Arr.", "rating": 4.6}
+  },
+  {
+    "id": "trf-paris-1",
+    "category": "transfer",
+    "destination": "Paris",
+    "title": "CDG Airport Private Van",
+    "price": "6200.00",
+    "currency": "INR",
+    "policy": {"kind": "free_until", "free_until_days": 1, "refund_ratio": "1.0", "description": "Free cancellation up to 24 hours"},
+    "details": {"vehicle": "Van"}
+  },
+  {
+    "id": "act-paris-1",
+    "category": "activity",
+    "destination": "Paris",
+    "title": "Louvre Timed Entry & Seine River Cruise",
+    "price": "4800.00",
+    "currency": "INR",
+    "policy": {"kind": "partial", "free_until_days": 0, "refund_ratio": "0.50", "description": "50% refundable"},
+    "details": {"duration_hr": 4}
+  },
+  {
+    "id": "flt-blr-tyo-1",
+    "category": "flight",
+    "destination": "Tokyo",
+    "origin": "BLR",
+    "title": "ANA NH-830 BLR -> NRT",
+    "price": "64000.00",
+    "currency": "INR",
+    "policy": {"kind": "partial", "free_until_days": 0, "refund_ratio": "0.80", "description": "80% refundable"},
+    "details": {"airline": "ANA", "duration_min": 510, "stops": 0}
+  },
+  {
+    "id": "htl-tyo-1",
+    "category": "hotel",
+    "destination": "Tokyo",
+    "title": "Shinjuku Granbell Hotel",
+    "price": "19000.00",
+    "currency": "INR",
+    "policy": {"kind": "free_until", "free_until_days": 4, "refund_ratio": "1.0", "description": "Free cancellation up to 4 days before check-in"},
+    "details": {"area": "Shinjuku", "rating": 4.6}
+  },
+  {
+    "id": "trf-tyo-1",
+    "category": "transfer",
+    "destination": "Tokyo",
+    "title": "Narita Express + Suica Airport Pack",
+    "price": "3800.00",
+    "currency": "INR",
+    "policy": {"kind": "free_until", "free_until_days": 1, "refund_ratio": "1.0", "description": "Free cancellation up to 24 hours"},
+    "details": {"vehicle": "Rail"}
+  },
+  {
+    "id": "act-tyo-1",
+    "category": "activity",
+    "destination": "Tokyo",
+    "title": "Asakusa & teamLab Planets Day Pass",
+    "price": "5200.00",
+    "currency": "INR",
+    "policy": {"kind": "none", "free_until_days": 0, "refund_ratio": "0.0", "description": "Non-refundable timed pass"},
+    "details": {"duration_hr": 5}
+  }
+]
