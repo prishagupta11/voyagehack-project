@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     google_maps_api_key: str = ""
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
+    enable_dev_routes: bool = True
 
     model_config = SettingsConfigDict(
         env_file=ROOT_ENV,

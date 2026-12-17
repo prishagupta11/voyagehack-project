@@ -6,8 +6,13 @@ from uuid import UUID
 from fastapi import HTTPException, status
 from supabase import Client
 
+from app.agent.adapt import (
+    compute_cancellation_plan,
+    compute_modification_diff,
+    compute_rebooking_options,
+)
 from app.models import PendingAction, TripItemCreate
-from app.repos.bookings import create_booking, get_booking_by_ref, update_booking_status
+from app.repos.bookings import create_booking, get_booking, get_booking_by_ref, update_booking_status
 from app.repos.pending_actions import (
     claim_pending_action,
     create_pending_action,
@@ -15,12 +20,27 @@ from app.repos.pending_actions import (
     update_pending_action_status,
 )
 from app.repos.trip_events import create_trip_event
-from app.repos.trip_items import create_trip_item, get_trip_item, update_trip_item_status
-from app.repos.trips import get_trip, update_trip_status
+from app.repos.trip_items import (
+    create_trip_item,
+    delete_trip_item,
+    get_trip_item,
+    update_trip_item_fields,
+    update_trip_item_status,
+)
+from app.repos.trips import get_trip, update_trip_fields, update_trip_status
 from app.tools.travel_provider import TravelProvider, TravellerInfo
 
 CONSEQUENTIAL_TOOLS = frozenset(
-    {"book_trip", "cancel_booking", "modify_booking", "rebook", "apply_itinerary_change"}
+    {
+        "book_trip",
+        "cancel_booking",
+        "modify_booking",
+        "rebook",
+        "apply_itinerary_change",
+        "propose_modification",
+        "propose_cancellation",
+        "propose_rebooking",
+    }
 )
 
 APPROVAL_TOOL_DECLARATIONS: list[dict[str, Any]] = [
@@ -94,11 +114,54 @@ APPROVAL_TOOL_DECLARATIONS: list[dict[str, Any]] = [
             "required": ["trip_id", "items"],
         },
     },
+    {
+        "name": "propose_modification",
+        "description": "Propose a trip modification (shift_dates, change_hotel, drop_activity, add_activity, change_budget) with cascade diff.",
+        "parameters": {
+            "type": "object",
+            "properties": {"trip_id": {"type": "string"}, "change": {"type": "object"}},
+            "required": ["trip_id", "change"],
+        },
+    },
+    {
+        "name": "propose_cancellation",
+        "description": "Propose cancelling a booking with policy refund, penalty, deadline, and dependent item warnings.",
+        "parameters": {
+            "type": "object",
+            "properties": {"booking_id": {"type": "string"}},
+            "required": ["booking_id"],
+        },
+    },
+    {
+        "name": "propose_rebooking",
+        "description": "Propose top 3 ranked rebooking alternatives for an existing booking.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "booking_id": {"type": "string"},
+                "reason": {"type": "string"},
+                "traveller_name": {"type": "string"},
+                "traveller_email": {"type": "string"},
+            },
+            "required": ["booking_id", "reason"],
+        },
+    },
 ]
 
 
-def _parse_trip_id(raw_trip_id: Any, fallback_trip_id: UUID | None) -> UUID:
-    val = raw_trip_id or (str(fallback_trip_id) if fallback_trip_id else None)
+def _parse_trip_id(
+    sb: Client, user_id: UUID, kind: str, args: dict[str, Any], fallback_trip_id: UUID | None
+) -> UUID:
+    if kind in ("propose_cancellation", "propose_rebooking"):
+        booking_id = _require_str(args, "booking_id")
+        booking = get_booking(sb, user_id, UUID(booking_id))
+        if not booking:
+            raise ValueError("Booking not found")
+        explicit = args.get("trip_id")
+        if explicit and UUID(str(explicit)) != booking.trip_id:
+            raise ValueError("trip_id does not match booking's trip")
+        return booking.trip_id
+    val = args.get("trip_id") or (str(fallback_trip_id) if fallback_trip_id else None)
     if not val:
         raise ValueError("trip_id is required for consequential actions")
     return UUID(str(val))
@@ -120,7 +183,7 @@ def propose_action(
     default_trip_id: UUID | None = None,
 ) -> tuple[PendingAction, dict[str, Any]]:
     """Validate consequential tool call, quote if needed, and write pending_actions."""
-    trip_id = _parse_trip_id(args.get("trip_id"), default_trip_id)
+    trip_id = _parse_trip_id(sb, user_id, kind, args, default_trip_id)
     if not get_trip(sb, user_id, trip_id):
         raise ValueError("Trip not found or not owned by user")
 
@@ -204,6 +267,38 @@ def propose_action(
         for raw_item in items:
             TripItemCreate.model_validate(raw_item)
         summary = f"Apply {len(items)} itinerary item(s) to trip"
+    elif kind == "propose_modification":
+        change = args.get("change")
+        if not isinstance(change, dict) or not change.get("kind"):
+            raise ValueError("change.kind is required")
+        diff = compute_modification_diff(sb, user_id, trip_id, change, provider)
+        payload["diff"] = diff
+        summary = (
+            f"Modify trip ({diff['kind']}): {len(diff['changed'])} changed, "
+            f"{len(diff['added'])} added, {len(diff['removed'])} removed; "
+            f"price delta {diff['price_delta']} {diff['currency']}"
+        )
+    elif kind == "propose_cancellation":
+        bid = UUID(_require_str(args, "booking_id"))
+        plan = compute_cancellation_plan(sb, user_id, bid)
+        payload.update(plan)
+        summary = (
+            f"Cancel {plan['provider_ref']}: refund {plan['refund_amount']} {plan['currency']}, "
+            f"penalty {plan['penalty_amount']} {plan['currency']}"
+        )
+    elif kind == "propose_rebooking":
+        bid = UUID(_require_str(args, "booking_id"))
+        reason = _require_str(args, "reason")
+        rebook_plan = compute_rebooking_options(sb, user_id, bid, reason, provider)
+        payload.update(rebook_plan)
+        top = rebook_plan["options"][0] if rebook_plan["options"] else None
+        if top:
+            payload["new_offer_id"] = top["offer_id"]
+            payload["quoted_price"] = top["price"]
+        summary = (
+            f"Rebook {rebook_plan['provider_ref']} ({reason}): "
+            f"{len(rebook_plan['options'])} alternative(s) (simulated)"
+        )
     else:
         raise ValueError(f"Unsupported consequential action: {kind}")
 
@@ -228,7 +323,12 @@ def _check_quote_threshold(
 
 
 def approve_action(
-    sb: Client, user_id: UUID, action_id: UUID, provider: TravelProvider
+    sb: Client,
+    user_id: UUID,
+    action_id: UUID,
+    provider: TravelProvider,
+    selected_offer_id: str | None = None,
+    excluded_item_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Atomically claim, verify, re-quote, execute, and audit-log a pending action."""
     action = get_pending_action(sb, user_id, action_id)
@@ -262,15 +362,34 @@ def approve_action(
     p = claimed.payload
     completed_steps: list[str] = []
     try:
-        if claimed.kind == "rebook":
-            _check_quote_threshold(provider, p["new_offer_id"], Decimal(str(p["quoted_price"])))
+        if claimed.kind in ("rebook", "propose_rebooking"):
+            offer_id = selected_offer_id or p.get("new_offer_id")
+            if not offer_id:
+                raise ValueError("No replacement offer_id selected")
+            options = p.get("options") or []
+            if claimed.kind == "propose_rebooking":
+                matched_opt = next((o for o in options if o["offer_id"] == offer_id), None)
+                if not matched_opt:
+                    raise ValueError(f"Selected offer {offer_id} is not in proposal options")
+                expected = Decimal(str(matched_opt["price"]))
+            else:
+                expected = Decimal(str(p["quoted_price"]))
+            _check_quote_threshold(provider, offer_id, expected)
             completed_steps.append("quote_checked")
         elif claimed.kind == "book_trip":
             book_items = p.get("items") or [{"offer_id": p["offer_id"], "quoted_price": p["quoted_price"]}]
             for entry in book_items:
                 _check_quote_threshold(provider, entry["offer_id"], Decimal(str(entry["quoted_price"])))
             completed_steps.append("quote_checked")
-        result = _execute_payload(sb, user_id, claimed, provider, completed_steps)
+        result = _execute_payload(
+            sb,
+            user_id,
+            claimed,
+            provider,
+            completed_steps,
+            selected_offer_id=selected_offer_id,
+            excluded_item_ids=set(excluded_item_ids or []),
+        )
     except Exception as exc:
         update_pending_action_status(sb, claimed.id, "failed")
         create_trip_event(
@@ -298,7 +417,10 @@ def _execute_payload(
     action: PendingAction,
     provider: TravelProvider,
     completed_steps: list[str],
+    selected_offer_id: str | None = None,
+    excluded_item_ids: set[str] | None = None,
 ) -> dict[str, Any]:
+    excluded = excluded_item_ids or set()
     p = action.payload
     if action.kind == "book_trip":
         traveller = TravellerInfo(name=p["traveller_name"], email=p["traveller_email"])
@@ -373,7 +495,7 @@ def _execute_payload(
                     f"Booking failed ({exc}); rollback incomplete: {'; '.join(cancel_errors)}"
                 ) from exc
             raise ValueError(f"Booking failed and was rolled back: {exc}") from exc
-    if action.kind == "cancel_booking":
+    if action.kind in ("cancel_booking", "propose_cancellation"):
         res = provider.cancel(p["provider_ref"])
         completed_steps.append("provider_cancelled")
         existing = get_booking_by_ref(sb, user_id, action.trip_id, p["provider_ref"])
@@ -387,14 +509,18 @@ def _execute_payload(
         if existing:
             update_booking_status(sb, existing.id, "modified", voucher=pb.voucher)
         return pb.model_dump(mode="json")
-    if action.kind == "rebook":
+    if action.kind in ("rebook", "propose_rebooking"):
+        offer_id = selected_offer_id or p["new_offer_id"]
         provider.cancel(p["provider_ref"])
         completed_steps.append("old_provider_cancelled")
         old = get_booking_by_ref(sb, user_id, action.trip_id, p["provider_ref"])
         if old:
             update_booking_status(sb, old.id, "cancelled")
-        traveller = TravellerInfo(name=p["traveller_name"], email=p["traveller_email"])
-        pb = provider.book(p["new_offer_id"], traveller)
+        traveller = TravellerInfo(
+            name=str(p.get("traveller_name") or (old.voucher.get("traveller_name") if old else "") or "Traveller"),
+            email=str(p.get("traveller_email") or (old.voucher.get("traveller_email") if old else "") or "traveller@example.com"),
+        )
+        pb = provider.book(offer_id, traveller)
         completed_steps.append("new_provider_booked")
         row = create_booking(
             sb,
@@ -406,11 +532,60 @@ def _execute_payload(
             pb.status,
             pb.price,
             pb.currency,
-            pb.voucher,
+            {**pb.voucher, "title": pb.title, "traveller_name": traveller.name, "traveller_email": traveller.email},
             pb.policy.model_dump(mode="json"),
         )
         completed_steps.append("new_booking_saved")
         return row.model_dump(mode="json") if row else {}
+    if action.kind == "propose_modification":
+        diff = p["diff"]
+        validated_adds = [
+            TripItemCreate.model_validate({k: v for k, v in add.items() if k != "independent"})
+            for add in diff.get("added", [])
+        ]
+        trip_before = get_trip(sb, user_id, action.trip_id)
+        prior_trip_fields = (
+            {
+                "start_date": trip_before.start_date.isoformat() if trip_before.start_date else None,
+                "end_date": trip_before.end_date.isoformat() if trip_before.end_date else None,
+                "budget_total": str(trip_before.budget_total) if trip_before.budget_total is not None else None,
+            }
+            if trip_before
+            else {}
+        )
+        applied_trip = False
+        reverted_items: list[tuple[UUID, dict[str, Any]]] = []
+        try:
+            if diff.get("trip_updates"):
+                update_trip_fields(sb, user_id, action.trip_id, diff["trip_updates"])
+                applied_trip = True
+            for ch in diff.get("changed", []):
+                cid = ch["item_id"]
+                if cid == "trip-budget" or cid in excluded:
+                    continue
+                update_trip_item_fields(sb, action.trip_id, UUID(cid), ch["after"])
+                reverted_items.append((UUID(cid), ch["before"]))
+            for rem in diff.get("removed", []):
+                if rem["item_id"] not in excluded:
+                    delete_trip_item(sb, action.trip_id, UUID(rem["item_id"]))
+            for item_data in validated_adds:
+                create_trip_item(sb, user_id, action.trip_id, item_data)
+            completed_steps.append("modification_applied")
+            return {"applied": True, "kind": diff["kind"]}
+        except Exception as exc:
+            for item_uuid, before_fields in reverted_items:
+                try:
+                    update_trip_item_fields(sb, action.trip_id, item_uuid, before_fields)
+                except Exception:
+                    pass
+            if applied_trip and diff.get("trip_updates"):
+                try:
+                    restore = {k: prior_trip_fields[k] for k in diff["trip_updates"] if k in prior_trip_fields}
+                    if restore:
+                        update_trip_fields(sb, user_id, action.trip_id, restore)
+                except Exception:
+                    pass
+            raise ValueError(f"Modification failed and was rolled back: {exc}") from exc
     if action.kind == "apply_itinerary_change":
         validated = [TripItemCreate.model_validate(item) for item in p.get("items", [])]
         created = []

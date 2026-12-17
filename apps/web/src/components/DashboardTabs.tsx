@@ -24,7 +24,8 @@ export function DashboardTabs({
 }: DashboardTabsProps) {
   const [tab, setTab] = useState<TripTab>("overview");
   const [voucherErr, setVoucherErr] = useState<string | null>(null);
-  const { trip, items, bookings, budget } = dashboard;
+  const { trip, items, bookings, budget, events } = dashboard;
+  const disruptions = events.filter((e) => e.kind.startsWith("disruption_"));
 
   const categories = Object.entries(budget.by_category);
   const maxCat = Math.max(1, ...categories.map(([, v]) => Number(v)));
@@ -41,6 +42,16 @@ export function DashboardTabs({
 
   return (
     <div className="space-y-4">
+      {disruptions.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-warn"
+        >
+          <strong>Disruption alert:</strong>{" "}
+          {disruptions[disruptions.length - 1].kind.replace("disruption_", "").replace(/_/g, " ")} —
+          check chat for recovery options.
+        </div>
+      )}
       <div className="flex flex-wrap gap-1 border-b border-border pb-2" role="tablist">
         {(["overview", "itinerary", "bookings", "budget"] as TripTab[]).map((t) => (
           <button
@@ -78,6 +89,22 @@ export function DashboardTabs({
               ? "Review your itinerary and ask the assistant to propose bookings."
               : "Your bookings are tracked under the Bookings tab."}
           </p>
+          {events.length > 0 && (
+            <div className="border-t border-border pt-2">
+              <p className="font-semibold text-ink">Recent Trip Events</p>
+              <ul className="mt-1 space-y-1 text-muted">
+                {events.slice(-5).reverse().map((ev) => (
+                  <li key={ev.id}>
+                    <span className="font-medium text-ink">{ev.kind}</span> ·{" "}
+                    {new Date(ev.created_at).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
 

@@ -176,9 +176,13 @@ export function fetchMessages(token: string, conversationId: string): Promise<Me
 
 export function approveAction(
   token: string,
-  actionId: string
+  actionId: string,
+  options?: { selected_offer_id?: string; excluded_item_ids?: string[] }
 ): Promise<{ action: PendingActionRecord; idempotent: boolean }> {
-  return apiJson(`/api/actions/${actionId}/approve`, token, { method: "POST" });
+  return apiJson(`/api/actions/${actionId}/approve`, token, {
+    method: "POST",
+    body: options ? JSON.stringify(options) : undefined,
+  });
 }
 
 export function rejectAction(token: string, actionId: string): Promise<PendingActionRecord> {

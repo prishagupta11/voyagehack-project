@@ -1,3 +1,4 @@
+from typing import Any
 from uuid import UUID
 
 from supabase import Client
@@ -30,11 +31,17 @@ def create_trip(sb: Client, user_id: UUID, data: TripCreate) -> Trip:
 
 
 def update_trip_status(sb: Client, user_id: UUID, trip_id: UUID, status: TripStatus) -> Trip | None:
+    return update_trip_fields(sb, user_id, trip_id, {"status": status})
+
+
+def update_trip_fields(
+    sb: Client, user_id: UUID, trip_id: UUID, fields: dict[str, Any]
+) -> Trip | None:
     if not get_trip(sb, user_id, trip_id):
         return None
     resp = (
         sb.table("trips")
-        .update({"status": status})
+        .update(fields)
         .eq("id", str(trip_id))
         .eq("user_id", str(user_id))
         .execute()

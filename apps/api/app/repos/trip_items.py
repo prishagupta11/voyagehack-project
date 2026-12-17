@@ -1,3 +1,4 @@
+from typing import Any
 from uuid import UUID
 
 from supabase import Client
@@ -46,11 +47,21 @@ def get_trip_item(sb: Client, trip_id: UUID, item_id: UUID) -> TripItem | None:
 def update_trip_item_status(
     sb: Client, trip_id: UUID, item_id: UUID, status: TripItemStatus
 ) -> TripItem | None:
+    return update_trip_item_fields(sb, trip_id, item_id, {"status": status})
+
+
+def update_trip_item_fields(
+    sb: Client, trip_id: UUID, item_id: UUID, fields: dict[str, Any]
+) -> TripItem | None:
     resp = (
         sb.table("trip_items")
-        .update({"status": status})
+        .update(fields)
         .eq("id", str(item_id))
         .eq("trip_id", str(trip_id))
         .execute()
     )
     return TripItem.model_validate(resp.data[0]) if resp and resp.data else None
+
+
+def delete_trip_item(sb: Client, trip_id: UUID, item_id: UUID) -> None:
+    sb.table("trip_items").delete().eq("id", str(item_id)).eq("trip_id", str(trip_id)).execute()
