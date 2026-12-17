@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fetchHealth } from "./App";
+import { computeItemsTotal, groupItemsByDay } from "./components/ItineraryPanel";
+import type { TripItemRecord } from "./lib/api";
 import { ensureAnonSession } from "./lib/supabase";
 
 describe("fetchHealth", () => {
@@ -38,5 +40,50 @@ describe("ensureAnonSession", () => {
 
     expect(mockClient.auth.signInAnonymously).toHaveBeenCalledTimes(1);
     expect(session).toEqual(fakeSession);
+  });
+});
+
+describe("ItineraryPanel helpers", () => {
+  it("groups items by day and computes total cost", () => {
+    const items: TripItemRecord[] = [
+      {
+        id: "1",
+        trip_id: "t1",
+        type: "activity",
+        day_index: 1,
+        order_index: 0,
+        start_time: null,
+        end_time: null,
+        place_id: "p1",
+        lat: 15.5,
+        lng: 73.8,
+        cost: "800.00",
+        currency: "INR",
+        source: "simulated",
+        details: { title: "Fort" },
+        status: "proposed",
+      },
+      {
+        id: "2",
+        trip_id: "t1",
+        type: "transfer",
+        day_index: 0,
+        order_index: 0,
+        start_time: null,
+        end_time: null,
+        place_id: "p0",
+        lat: 15.49,
+        lng: 73.82,
+        cost: "1200.00",
+        currency: "INR",
+        source: "simulated",
+        details: { title: "Transfer" },
+        status: "proposed",
+      },
+    ];
+    const grouped = groupItemsByDay(items);
+    expect(grouped.get(0)?.length).toBe(1);
+    expect(grouped.get(1)?.length).toBe(1);
+    expect(computeItemsTotal(items)).toBe(2000);
   });
 });

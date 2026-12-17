@@ -6,3 +6,4 @@
 - [x] **Phase 2: Tool layer** — Maps tools (Places/Routes + TTL cache + fixtures), `TravelProvider` Protocol + seeded `MockProvider` (6 destinations), `estimate_trip_cost`, plain dict tool registry + Gemini declarations.
 - [x] **Phase 3: Agent brain** — `google-genai` function-calling loop, travel consultant slot-filling prompt, server-enforced approval gate (`pending_actions` + 30m TTL + quote re-check), `POST /api/chat` SSE, `POST /api/actions/{id}/approve|reject`.
 - [x] **Phase 4: Chat UI** — Responsive chat + trip-placeholder layout, `useChatStream` SSE reducer/hook, tool-activity chips, quick-reply chips, `ProposalCard` with Approve/Reject, trip/conversation switcher, offline/error/a11y states.
+- [x] **Phase 5: Discover and plan** — `recommend_destinations`, `compare_options`, `area_insights`, `build_itinerary` (greedy nearest-neighbour), Itinerary day-tab timeline, `@vis.gl/react-google-maps` map + fallback, hotel trust panel & compare table.

@@ -178,7 +178,7 @@ def run_agent_turn(
         try:
             futures: dict[int, Any] = {}
             for idx, (name, args) in enumerate(calls):
-                if name not in CONSEQUENTIAL_TOOLS and name != "save_preferences":
+                if name not in CONSEQUENTIAL_TOOLS and name not in ("save_preferences", "build_itinerary"):
                     futures[idx] = pool.submit(call_tool, name, args)
 
             for idx, (name, args) in enumerate(calls):
@@ -201,6 +201,17 @@ def run_agent_turn(
                             "type": "proposal",
                             "data": {"pending_action": action.model_dump(mode="json")},
                         }
+                    elif name == "build_itinerary":
+                        from app.tools.itinerary import build_itinerary
+
+                        bi_args = {**args}
+                        if trip_id and not bi_args.get("trip_id"):
+                            bi_args["trip_id"] = str(trip_id)
+                        res = build_itinerary(
+                            **bi_args, sb=sb, user_id=user_id
+                        ).model_dump(mode="json")
+                        if trip_id:
+                            yield {"type": "trip_update", "data": {"trip_id": str(trip_id)}}
                     else:
                         res = futures[idx].result(timeout=tool_timeout)
                     payload = {

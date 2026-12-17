@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ItineraryPanel } from "./components/ItineraryPanel";
 import { MessageList } from "./components/MessageList";
+import { TripMap } from "./components/TripMap";
 import { TripSwitcher } from "./components/TripSwitcher";
 import { useChatStream } from "./hooks/useChatStream";
 import {
@@ -7,8 +9,10 @@ import {
   createTrip,
   fetchConversations,
   fetchMessages,
+  fetchTripDetail,
   fetchTrips,
   type ConversationRecord,
+  type TripItemRecord,
   type TripRecord,
 } from "./lib/api";
 import { ensureAnonSession } from "./lib/supabase";
@@ -45,6 +49,9 @@ export function App() {
   const [sessionLabel, setSessionLabel] = useState("Connecting...");
   const [trips, setTrips] = useState<TripRecord[]>([]);
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
+  const [tripItems, setTripItems] = useState<TripItemRecord[]>([]);
+  const [activeDay, setActiveDay] = useState(0);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<ConversationRecord[]>([]);
   const [loadingInit, setLoadingInit] = useState(true);
   const [creatingTrip, setCreatingTrip] = useState(false);
@@ -54,6 +61,26 @@ export function App() {
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const { state, sendMessage, loadHistory, updateProposal } = useChatStream(token, selectedTripId);
+
+  useEffect(() => {
+    if (!token || !selectedTripId) {
+      setTripItems([]);
+      return;
+    }
+    let active = true;
+    fetchTripDetail(token, selectedTripId)
+      .then((detail) => {
+        if (!active) return;
+        setTripItems(detail.items);
+        setActiveDay(0);
+      })
+      .catch(() => {
+        if (active) setTripItems([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, selectedTripId, state.tripUpdateCount]);
 
   useEffect(() => {
     const onOnline = () => setOnline(true);
@@ -244,23 +271,38 @@ export function App() {
         </section>
 
         <aside
-          className={`min-h-0 flex-col overflow-y-auto bg-panel p-card ${
+          className={`min-h-0 flex-col space-y-4 overflow-y-auto bg-panel p-card ${
             mobileTab === "trip" ? "flex" : "hidden md:flex"
           }`}
           aria-label="Trip summary"
         >
           <h2 className="text-sm font-semibold text-ink">Trip Overview</h2>
           {activeTrip ? (
-            <div className="mt-3 space-y-2 rounded-lg border border-border bg-surface p-4 text-sm">
-              <p className="font-semibold text-ink">{activeTrip.title}</p>
-              <p className="text-muted">Destination: {activeTrip.destination}</p>
-              <p className="text-muted">Status: {activeTrip.status}</p>
-              <p className="text-xs text-muted">
-                Itinerary, map, and budget panels will appear here in Phases 5–6.
-              </p>
+            <div className="space-y-4">
+              <div className="space-y-1 rounded-lg border border-border bg-surface p-3 text-sm">
+                <p className="font-semibold text-ink">{activeTrip.title}</p>
+                <p className="text-xs text-muted">
+                  Destination: {activeTrip.destination} · Status: {activeTrip.status}
+                </p>
+              </div>
+              <TripMap
+                items={tripItems.filter((i) => i.day_index === activeDay)}
+                selectedItemId={selectedItemId}
+                onSelectItem={(item) => setSelectedItemId(item.id)}
+              />
+              <ItineraryPanel
+                items={tripItems}
+                activeDay={activeDay}
+                onSelectDay={(day) => {
+                  setActiveDay(day);
+                  setSelectedItemId(null);
+                }}
+                selectedItemId={selectedItemId}
+                onSelectItem={(item) => setSelectedItemId(item.id)}
+              />
             </div>
           ) : (
-            <p className="mt-3 text-sm text-muted">
+            <p className="text-sm text-muted">
               Select a trip or click &ldquo;New trip&rdquo; to start organizing your itinerary.
             </p>
           )}

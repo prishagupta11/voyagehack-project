@@ -10,6 +10,28 @@ export interface TripRecord {
   budget_total?: string | null;
 }
 
+export interface TripItemRecord {
+  id: string;
+  trip_id: string;
+  type: "flight" | "hotel" | "transfer" | "activity" | "place";
+  day_index: number;
+  order_index: number;
+  start_time: string | null;
+  end_time: string | null;
+  place_id: string | null;
+  lat: number | null;
+  lng: number | null;
+  cost: string | null;
+  currency: string;
+  source: "google" | "simulated";
+  details: Record<string, unknown>;
+  status: string;
+}
+
+export interface TripWithItemsRecord extends TripRecord {
+  items: TripItemRecord[];
+}
+
 export interface ConversationRecord {
   id: string;
   user_id: string;
@@ -61,6 +83,10 @@ async function apiJson<T>(path: string, token: string, init?: RequestInit): Prom
 
 export function fetchTrips(token: string): Promise<TripRecord[]> {
   return apiJson<TripRecord[]>("/api/trips", token);
+}
+
+export function fetchTripDetail(token: string, tripId: string): Promise<TripWithItemsRecord> {
+  return apiJson<TripWithItemsRecord>(`/api/trips/${tripId}`, token);
 }
 
 export function createTrip(

@@ -5,6 +5,15 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from app.tools.cost import EstimateTripCostInput, estimate_trip_cost
+from app.tools.discover import (
+    AreaInsightsInput,
+    CompareOptionsInput,
+    RecommendDestinationsInput,
+    area_insights,
+    compare_options,
+    recommend_destinations,
+)
+from app.tools.itinerary import BuildItineraryInput, build_itinerary
 from app.tools.maps import (
     compute_route,
     get_place_details,
@@ -128,6 +137,26 @@ TOOLS: dict[str, ToolSpec] = {
         fn=estimate_trip_cost,
         input_model=EstimateTripCostInput,
         description="Estimate per-category trip cost, 10% contingency, total, and budget variance.",
+    ),
+    "recommend_destinations": ToolSpec(
+        fn=recommend_destinations,
+        input_model=RecommendDestinationsInput,
+        description="Recommend up to 3 destinations matching interests, budget, and season.",
+    ),
+    "compare_options": ToolSpec(
+        fn=compare_options,
+        input_model=CompareOptionsInput,
+        description="Compare travel offer IDs side by side (price, rating, location, cancellation policy).",
+    ),
+    "area_insights": ToolSpec(
+        fn=area_insights,
+        input_model=AreaInsightsInput,
+        description="Summarize area review insights, nearby amenities, walkability, and trust disclaimer.",
+    ),
+    "build_itinerary": ToolSpec(
+        fn=build_itinerary,
+        input_model=BuildItineraryInput,
+        description="Build a deterministic route-aware day-by-day itinerary anchored on a hotel.",
     ),
 }
 
