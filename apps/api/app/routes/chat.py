@@ -10,8 +10,10 @@ from supabase import Client
 
 from app.agent.loop import run_agent_turn
 from app.auth import get_current_user_id
+from app.config import settings
 from app.db import get_supabase
 from app.models import Conversation, Message
+from app.reliability import chat_rate_limiter
 from app.repos.conversations import (
     create_conversation,
     get_conversation,
@@ -40,6 +42,11 @@ def chat_stream(
     user_id: UUID = Depends(get_current_user_id),
     sb: Client = Depends(get_supabase),
 ) -> StreamingResponse:
+    if not chat_rate_limiter.allow(str(user_id), limit=settings.chat_rate_limit_per_min):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Rate limit exceeded; please wait a moment",
+        )
     if body.trip_id and not get_trip(sb, user_id, body.trip_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
 

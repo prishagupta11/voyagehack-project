@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
     enable_dev_routes: bool = True
+    demo_mode: bool = False
+    maps_trip_cap: int = 30
+    chat_rate_limit_per_min: int = 20
 
     model_config = SettingsConfigDict(
         env_file=ROOT_ENV,

@@ -4,6 +4,8 @@ from typing import Any
 import httpx
 
 from app.config import settings
+from app.logging_utils import trip_id_var
+from app.reliability import maps_breaker, maps_trip_cap
 from app.tools.cache import TTLCache
 from app.tools.maps_fixtures import (
     fixture_compute_route,
@@ -43,6 +45,12 @@ def _parse_duration_seconds(raw: str | None) -> int:
     return int(float(raw[:-1]))
 
 
+def _use_fixtures() -> bool:
+    if settings.demo_mode or not settings.google_maps_api_key or maps_breaker.is_open():
+        return True
+    return not maps_trip_cap.try_consume(trip_id_var.get(), settings.maps_trip_cap)
+
+
 def _request_google(
     method: str,
     url: str,
@@ -62,7 +70,9 @@ def _request_google(
             if resp.status_code >= 500 and attempt == 0:
                 continue
             if resp.status_code >= 400:
+                maps_breaker.record_failure()
                 raise MapsToolError(f"Google Maps API error (HTTP {resp.status_code})")
+            maps_breaker.record_success()
             return resp.json()
         except MapsToolError:
             raise
@@ -70,6 +80,7 @@ def _request_google(
             last_err = f"Google Maps network error ({type(exc).__name__})"
             if attempt == 0:
                 continue
+    maps_breaker.record_failure()
     raise MapsToolError(last_err)
 
 
@@ -88,7 +99,7 @@ def search_places(
     key = _cache_key("search_places", req)
     if cached := _CACHE.get(key):
         return cached
-    if not settings.google_maps_api_key:
+    if _use_fixtures():
         out = fixture_search_places(req)
         _CACHE.set(key, out)
         return out
@@ -133,7 +144,7 @@ def get_place_details(place_id: str) -> GetPlaceDetailsOutput:
     key = _cache_key("get_place_details", req)
     if cached := _CACHE.get(key):
         return cached
-    if not settings.google_maps_api_key:
+    if _use_fixtures():
         out = fixture_place_details(req)
         _CACHE.set(key, out)
         return out
@@ -167,7 +178,7 @@ def nearby_amenities(lat: float, lng: float) -> NearbyAmenitiesOutput:
     key = _cache_key("nearby_amenities", req)
     if cached := _CACHE.get(key):
         return cached
-    if not settings.google_maps_api_key:
+    if _use_fixtures():
         out = fixture_nearby_amenities(req)
         _CACHE.set(key, out)
         return out
@@ -206,7 +217,7 @@ def route_matrix(places: list[LatLng], mode: str = "DRIVE") -> RouteMatrixOutput
     key = _cache_key("route_matrix", req)
     if cached := _CACHE.get(key):
         return cached
-    if not settings.google_maps_api_key:
+    if _use_fixtures():
         out = fixture_route_matrix(req)
         _CACHE.set(key, out)
         return out
@@ -250,7 +261,7 @@ def compute_route(
     key = _cache_key("compute_route", req)
     if cached := _CACHE.get(key):
         return cached
-    if not settings.google_maps_api_key:
+    if _use_fixtures():
         out = fixture_compute_route(req)
         _CACHE.set(key, out)
         return out

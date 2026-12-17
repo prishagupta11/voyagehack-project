@@ -1,6 +1,6 @@
 API_PY := $(firstword $(wildcard apps/api/.venv/Scripts/python.exe apps/api/.venv/bin/python) python)
 
-.PHONY: dev test lint
+.PHONY: dev test lint evals demo-seed
 
 dev:
 	$(API_PY) -c "import subprocess, sys, time; \
@@ -16,5 +16,11 @@ test:
 	npm --prefix apps/web test
 
 lint:
-	$(API_PY) -m compileall -q apps/api/app apps/api/tests
+	$(API_PY) -m compileall -q apps/api/app apps/api/tests apps/api/evals apps/api/scripts
 	npm --prefix apps/web run lint
+
+evals:
+	$(API_PY) apps/api/evals/run_evals.py
+
+demo-seed:
+	$(API_PY) apps/api/scripts/demo_seed.py
