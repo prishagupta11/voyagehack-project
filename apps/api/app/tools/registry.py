@@ -140,7 +140,7 @@ def _strip_refs(node: Any, defs: dict[str, Any]) -> Any:
         return {
             k: _strip_refs(v, defs)
             for k, v in node.items()
-            if k not in {"$defs", "title", "default"}
+            if k not in {"$defs", "title", "default", "exclusiveMinimum", "exclusiveMaximum"}
         }
     if isinstance(node, list):
         return [_strip_refs(item, defs) for item in node]

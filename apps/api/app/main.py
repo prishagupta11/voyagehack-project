@@ -2,6 +2,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
+from app.routes.actions import router as actions_router
+from app.routes.chat import router as chat_router
 from app.routes.trips import router as trips_router
 
 app = FastAPI(title="AI Travel Copilot API", version=settings.app_version)
@@ -15,6 +17,8 @@ app.add_middleware(
 )
 
 app.include_router(trips_router)
+app.include_router(chat_router)
+app.include_router(actions_router)
 
 
 @app.get("/health")

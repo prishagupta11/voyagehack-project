@@ -1,0 +1,68 @@
+import json
+import logging
+from collections.abc import Iterator
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from supabase import Client
+
+from app.agent.loop import run_agent_turn
+from app.auth import get_current_user_id
+from app.db import get_supabase
+from app.repos.conversations import create_conversation, get_conversation
+from app.repos.trips import get_trip
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/chat", tags=["chat"])
+
+
+class ChatRequest(BaseModel):
+    conversation_id: UUID | None = None
+    trip_id: UUID | None = None
+    message: str = Field(min_length=1, max_length=4000)
+
+
+def _format_sse(event_type: str, data: dict) -> str:
+    return f"event: {event_type}\ndata: {json.dumps(data, default=str)}\n\n"
+
+
+@router.post("")
+def chat_stream(
+    body: ChatRequest,
+    user_id: UUID = Depends(get_current_user_id),
+    sb: Client = Depends(get_supabase),
+) -> StreamingResponse:
+    if body.trip_id and not get_trip(sb, user_id, body.trip_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
+
+    if body.conversation_id:
+        conv = get_conversation(sb, user_id, body.conversation_id)
+        if not conv:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
+            )
+        trip_id = body.trip_id or conv.trip_id
+    else:
+        conv = create_conversation(sb, user_id, trip_id=body.trip_id)
+        trip_id = body.trip_id
+
+    def event_stream() -> Iterator[str]:
+        sent_done = False
+        try:
+            for ev in run_agent_turn(sb, user_id, conv.id, trip_id, body.message):
+                if ev["type"] == "done":
+                    sent_done = True
+                yield _format_sse(ev["type"], ev["data"])
+        except Exception:
+            logger.exception("Agent turn failed for conversation %s", conv.id)
+            yield _format_sse("error", {"message": "Agent turn failed"})
+            if not sent_done:
+                yield _format_sse("done", {"conversation_id": str(conv.id)})
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
