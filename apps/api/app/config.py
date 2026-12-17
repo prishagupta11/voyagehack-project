@@ -9,6 +9,9 @@ class Settings(BaseSettings):
 
     app_version: str = "0.1.0"
     web_origin: str = "http://localhost:5173"
+    supabase_url: str = ""
+    supabase_anon_key: str = ""
+    supabase_service_key: str = ""
 
     model_config = SettingsConfigDict(
         env_file=ROOT_ENV,

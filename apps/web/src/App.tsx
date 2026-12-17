@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ensureAnonSession } from "./lib/supabase";
 
 export interface HealthResponse {
   status: string;
@@ -33,6 +34,7 @@ export async function fetchHealth(baseUrl = API_BASE): Promise<HealthResponse> {
 export function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sessionStatus, setSessionStatus] = useState<string>("Initializing session...");
 
   useEffect(() => {
     let active = true;
@@ -42,6 +44,18 @@ export function App() {
       })
       .catch((err: unknown) => {
         if (active) setError(err instanceof Error ? err.message : "Request failed");
+      });
+    ensureAnonSession()
+      .then((session) => {
+        if (!active) return;
+        setSessionStatus(
+          session ? `Signed in (${session.user.id.slice(0, 8)})` : "Supabase not configured"
+        );
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setSessionStatus(err instanceof Error ? `Auth error (${err.message})` : "Auth error");
+        }
       });
     return () => {
       active = false;
@@ -54,7 +68,7 @@ export function App() {
     <main className="min-h-screen bg-surface p-page text-ink">
       <section className="mx-auto max-w-md rounded-lg border border-slate-200 bg-white p-card shadow-sm">
         <h1 className="text-xl font-semibold text-ink">AI Travel Copilot</h1>
-        <div className="mt-gap text-sm">
+        <div className="mt-gap space-y-2 text-sm">
           {error ? (
             <p className="font-medium text-err">API status: Error ({error})</p>
           ) : health ? (
@@ -64,6 +78,7 @@ export function App() {
           ) : (
             <p className="text-slate-500">Checking API status...</p>
           )}
+          <p className="text-slate-600">Session: {sessionStatus}</p>
         </div>
       </section>
     </main>
