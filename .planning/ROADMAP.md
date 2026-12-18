@@ -10,3 +10,4 @@
 - [x] **Phase 6: Trip dashboard** — Multi-item `book_trip` with rollback, booking read/Q&A tools, `GET /api/trips/{id}/dashboard`, printable HTML `GET /api/bookings/{id}/voucher`, Trip panel tabs (`Overview`, `Itinerary`, `Bookings`, `Budget`).
 - [x] **Phase 7: Adapt** — `propose_modification` cascade diff, `propose_cancellation` policy + dependents, `propose_rebooking` top-3 ranked alternatives, dev `simulate-disruption`, diff/rebook UI cards, disruption banner, `trip_events` timeline.
 - [x] **Phase 8: Hardening and demo** — 15-case eval suite (`make evals`), circuit breakers, rate limit & Maps cap, structured JSON logging, `DEMO_MODE=1` offline script, `make demo-seed`, docs (`README.md`, `docs/safety.md`), deploy configs & smoke test.
+- [ ] **Phase 9: Live verification** — Apply Supabase migrations & run 2-user RLS test, run live evals (`--live`), seed Supabase & test Adapt flow, walk 5-step browser demo, deploy web + API and run `smoke_test.py`.

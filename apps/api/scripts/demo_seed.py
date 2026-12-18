@@ -45,9 +45,18 @@ def main() -> int:
         return 0
 
     sb = get_supabase()
+    user_id = DEMO_USER_ID
+    try:
+        created = sb.auth.admin.create_user(
+            {"email": "demo@travelcopilot.local", "email_confirm": True}
+        )
+        if created and created.user:
+            user_id = UUID(created.user.id)
+    except Exception:
+        pass
     trip = create_trip(
         sb,
-        DEMO_USER_ID,
+        user_id,
         TripCreate(
             title="5-Day Goa Demo",
             destination="Goa",
@@ -65,13 +74,13 @@ def main() -> int:
         num_days=5,
         pace="balanced",
         sb=sb,
-        user_id=DEMO_USER_ID,
+        user_id=user_id,
     )
     provider = MockProvider()
     pb = provider.book("flt-del-goa-1", TravellerInfo(name="Demo Traveller", email="demo@example.com"))
     booking = create_booking(
         sb,
-        DEMO_USER_ID,
+        user_id,
         trip.id,
         None,
         "mock",
