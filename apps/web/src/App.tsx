@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ConversationSidebar } from "./components/ConversationSidebar";
 import { DashboardTabs } from "./components/DashboardTabs";
 import { MessageList } from "./components/MessageList";
 import { TripSwitcher } from "./components/TripSwitcher";
@@ -67,6 +68,7 @@ export function App() {
   const [creatingTrip, setCreatingTrip] = useState(false);
   const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
   const [mobileTab, setMobileTab] = useState<"chat" | "trip">("chat");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [input, setInput] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dashSeqRef = useRef(0);
@@ -296,7 +298,7 @@ export function App() {
   const activeTrip = trips.find((t) => t.id === selectedTripId) || null;
 
   return (
-    <div className="flex h-screen flex-col bg-surface text-ink">
+    <div className="flex h-screen flex-col overflow-x-hidden bg-surface text-ink">
       <TripSwitcher
         trips={trips}
         selectedTripId={selectedTripId}
@@ -306,12 +308,13 @@ export function App() {
         onSelectConversation={(id) => void handleSelectConversation(id)}
         onNewTrip={() => void handleNewTrip()}
         onRenameTrip={(title) => void handleRenameTrip(title)}
+        onToggleSidebar={() => setSidebarOpen((v) => !v)}
         creatingTrip={creatingTrip}
         online={online}
         sessionLabel={sessionLabel}
       />
 
-      <div className="flex border-b border-border bg-panel md:hidden" role="tablist">
+      <div className="flex border-b border-hairline bg-panel md:hidden" role="tablist">
         <button
           type="button"
           role="tab"
@@ -336,9 +339,23 @@ export function App() {
         </button>
       </div>
 
-      <main className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[1.2fr_1fr]">
+      <main className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(340px,0.9fr)] xl:grid-cols-[272px_minmax(0,1fr)_minmax(360px,0.95fr)]">
+        <ConversationSidebar
+          trips={trips}
+          conversations={conversations}
+          selectedTripId={selectedTripId}
+          selectedConvId={state.conversationId}
+          onSelectTrip={(id) => void handleSelectTrip(id)}
+          onSelectConversation={(id) => void handleSelectConversation(id)}
+          onNewTrip={() => void handleNewTrip()}
+          creatingTrip={creatingTrip}
+          online={online}
+          open={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+        />
+
         <section
-          className={`min-h-0 flex-col border-r border-border bg-surface ${
+          className={`min-h-0 min-w-0 flex-col border-r border-hairline bg-surface ${
             mobileTab === "chat" ? "flex" : "hidden md:flex"
           }`}
           aria-label="Travel assistant chat"
@@ -352,6 +369,7 @@ export function App() {
               messages={state.messages}
               streaming={state.streaming}
               token={token}
+              missingRequired={state.missingRequired}
               onQuickReply={(text) => void sendMessage(text)}
               onProposalUpdated={(action) => {
                 updateProposal(action);
@@ -363,7 +381,7 @@ export function App() {
           {state.error && (
             <div
               role="alert"
-              className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-err"
+              className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-card border border-err bg-err-soft px-3 py-2 text-xs text-err"
             >
               <span>{state.error}</span>
               {state.lastUserText && (
@@ -406,14 +424,14 @@ export function App() {
         </section>
 
         <aside
-          className={`min-h-0 flex-col space-y-4 overflow-y-auto bg-panel p-card ${
+          className={`min-h-0 min-w-0 flex-col space-y-4 overflow-y-auto bg-panel p-card ${
             mobileTab === "trip" ? "flex" : "hidden md:flex"
           }`}
           aria-label="Trip summary"
         >
-          <h2 className="text-sm font-semibold text-ink">Trip Dashboard</h2>
+          <h2 className="font-display text-sm font-semibold text-ink">Trip Dashboard</h2>
           {dashboardError ? (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-err">
+            <div className="rounded-card border border-err bg-err-soft p-3 text-xs text-err">
               <p>{dashboardError}</p>
               <button
                 type="button"
@@ -426,11 +444,13 @@ export function App() {
           ) : dashboard && dashboard.trip.id === selectedTripId ? (
             <DashboardTabs
               dashboard={dashboard}
+              liveContext={state.tripContext}
               token={token}
               activeDay={activeDay}
               onSelectDay={setActiveDay}
               selectedItemId={selectedItemId}
               onSelectItem={(item: TripItemRecord | null) => setSelectedItemId(item?.id ?? null)}
+              onPromptAssistant={(prompt) => void sendMessage(prompt)}
             />
           ) : activeTrip && dashboardLoading ? (
             <p className="text-xs text-muted">Loading trip dashboard...</p>

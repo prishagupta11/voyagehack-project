@@ -12,6 +12,7 @@ from supabase import Client
 from app.agent.approval import APPROVAL_TOOL_DECLARATIONS, CONSEQUENTIAL_TOOLS, propose_action
 from app.agent.demo_llm import DemoGeminiClient
 from app.agent.prompt import SYSTEM_PROMPT, build_turn_contents
+from app.agent.ui_blocks import build_ui_blocks
 from app.config import settings
 from app.context import (
     TripContext,
@@ -332,6 +333,9 @@ def run_agent_turn(
                     summary = _summarize_result(name, payload.get("data", payload))
                     recorded_calls.append({"name": name, "args": args, "summary": summary})
                     yield {"type": "tool_result", "data": {"name": name, "summary": summary}}
+                    blocks = build_ui_blocks(name, payload.get("data"))
+                    if blocks:
+                        yield {"type": "ui_blocks", "data": {"blocks": blocks}}
                     results.append((name, args, payload))
             finally:
                 pool.shutdown(wait=False, cancel_futures=True)

@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { API_BASE, type MessageRecord, type PendingActionRecord } from "../lib/api";
+import type { OptionCardProps } from "../components/OptionCard";
 import type { TripContext } from "../lib/formatTripContext";
+
+export type UiBlock =
+  | { type: "options"; title?: string; items: OptionCardProps[] }
+  | { type: "itinerary_day"; title?: string; items: Array<Record<string, unknown>> }
+  | { type: "summary"; title?: string; summary: Record<string, unknown> };
 
 export interface ToolActivity {
   name: string;
@@ -14,6 +20,7 @@ export interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   tools: ToolActivity[];
+  uiBlocks: UiBlock[];
   proposals: PendingActionRecord[];
   suggestions: string[];
 }
@@ -26,6 +33,7 @@ export interface ChatState {
   conversationId: string | null;
   tripId: string | null;
   tripContext: TripContext | null;
+  missingRequired: string[];
   contextTitle: string | null;
   tripUpdateCount: number;
 }
@@ -34,6 +42,7 @@ export type SseEvent =
   | { type: "text_delta"; data: { text: string; suggestions?: string[] } }
   | { type: "tool_start"; data: { name: string; label?: string } }
   | { type: "tool_result"; data: { name: string; summary: string } }
+  | { type: "ui_blocks"; data: { blocks: UiBlock[] } }
   | { type: "proposal"; data: { pending_action: PendingActionRecord } }
   | { type: "trip_update"; data: { trip_id: string } }
   | {
@@ -69,6 +78,7 @@ export const initialChatState: ChatState = {
   conversationId: null,
   tripId: null,
   tripContext: null,
+  missingRequired: [],
   contextTitle: null,
   tripUpdateCount: 0,
 };
@@ -129,6 +139,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
             status: "done",
             summary: t.summary,
           })),
+          uiBlocks: [],
           proposals: [],
           suggestions: [],
         })),
@@ -142,8 +153,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         lastUserText: action.text,
         messages: [
           ...state.messages,
-          { id: `u-${ts}`, role: "user", text: action.text, tools: [], proposals: [], suggestions: [] },
-          { id: `a-${ts}`, role: "assistant", text: "", tools: [], proposals: [], suggestions: [] },
+          { id: `u-${ts}`, role: "user", text: action.text, tools: [], uiBlocks: [], proposals: [], suggestions: [] },
+          { id: `a-${ts}`, role: "assistant", text: "", tools: [], uiBlocks: [], proposals: [], suggestions: [] },
         ],
       };
     }
@@ -183,6 +194,15 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           }),
         };
       }
+      if (ev.type === "ui_blocks") {
+        return {
+          ...state,
+          messages: updateLastAssistant(state.messages, (m) => ({
+            ...m,
+            uiBlocks: [...m.uiBlocks, ...(ev.data.blocks || [])],
+          })),
+        };
+      }
       if (ev.type === "proposal") {
         return {
           ...state,
@@ -210,6 +230,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           ...state,
           tripId: ev.data.trip_id ?? state.tripId,
           tripContext: ev.data.context,
+          missingRequired: ev.data.missing_required ?? state.missingRequired,
           contextTitle: ev.data.title ?? state.contextTitle,
           tripUpdateCount: state.tripUpdateCount + 1,
         };

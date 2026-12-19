@@ -1,4 +1,5 @@
 import type { TripItemRecord } from "../lib/api";
+import { formatInr } from "../lib/formatTripContext";
 
 interface ItineraryPanelProps {
   items: TripItemRecord[];
@@ -67,8 +68,8 @@ export function ItineraryPanel({
               onClick={() => onSelectDay(day)}
               className={`rounded-md px-2.5 py-1 text-xs font-medium ${
                 activeDay === day
-                  ? "bg-accent text-white"
-                  : "border border-border bg-surface text-ink hover:bg-slate-100"
+                  ? "bg-accent text-on-accent"
+                  : "border border-border bg-surface text-ink hover:bg-subtle"
               }`}
             >
               Day {day + 1}
@@ -76,7 +77,7 @@ export function ItineraryPanel({
           ))}
         </div>
         <span className="text-xs font-semibold text-ink">
-          Total: {totalCost.toFixed(2)} {currency}
+          Total: {formatInr(totalCost, currency)}
         </span>
       </div>
 
@@ -84,6 +85,7 @@ export function ItineraryPanel({
         {dayItems.map((item, idx) => {
           const title = String(item.details?.title || item.type);
           const travelMin = Number(item.details?.travel_minutes_from_prev || 0);
+          const rating = item.details?.rating != null ? Number(item.details.rating) : null;
           const isSelected = selectedItemId === item.id;
           return (
             <li key={item.id}>
@@ -95,25 +97,28 @@ export function ItineraryPanel({
               <button
                 type="button"
                 onClick={() => onSelectItem(item)}
-                className={`w-full rounded-lg border p-3 text-left text-xs transition ${
+                className={`w-full rounded-card border p-3 text-left text-xs transition ${
                   isSelected
-                    ? "border-accent bg-sky-50"
-                    : "border-border bg-surface hover:bg-slate-100"
+                    ? "border-accent bg-accent-soft"
+                    : "border-border bg-surface hover:bg-subtle"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-ink">
                     {idx + 1}. {title}
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {rating != null && !Number.isNaN(rating) && (
+                      <span className="text-[11px] text-muted">★ {rating.toFixed(1)}</span>
+                    )}
                     {item.source === "simulated" && (
-                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-warn">
+                      <span className="rounded bg-warn-soft px-1.5 py-0.5 text-[10px] font-medium text-warn">
                         Simulated
                       </span>
                     )}
                     {item.cost && (
                       <span className="font-medium text-ink">
-                        {item.cost} {item.currency}
+                        {formatInr(item.cost, item.currency)}
                       </span>
                     )}
                   </div>

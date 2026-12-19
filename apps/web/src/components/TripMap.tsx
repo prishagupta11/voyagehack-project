@@ -1,6 +1,7 @@
 import { APIProvider, Map as GoogleMap, Marker, useMap } from "@vis.gl/react-google-maps";
 import { useEffect } from "react";
 import type { TripItemRecord } from "../lib/api";
+import { TOKENS } from "../tokens";
 
 interface TripMapProps {
   items: TripItemRecord[];
@@ -18,7 +19,7 @@ function DayPolyline({ points }: { points: Array<{ lat: number; lng: number }> }
     const poly = new google.maps.Polyline({
       path: points,
       geodesic: true,
-      strokeColor: "#0284c7",
+      strokeColor: TOKENS.colors.accent,
       strokeOpacity: 0.85,
       strokeWeight: 3,
       map,

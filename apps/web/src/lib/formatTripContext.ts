@@ -108,3 +108,18 @@ export function formatTripContext(ctx: TripContext | null | undefined): Formatte
 
   return { route, dates, travellers, budget, preferences: prefParts.join(" · ") };
 }
+
+export function formatDurationMinutes(minutes: number | null | undefined): string {
+  if (minutes === null || minutes === undefined || Number.isNaN(minutes)) return "";
+  const hrs = Math.floor(minutes / 60);
+  const mins = Math.round(minutes % 60);
+  if (hrs <= 0) return `${mins}m`;
+  return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+}
+
+export function formatRelativeMinutes(minutes: number | null | undefined): string {
+  if (minutes === null || minutes === undefined || minutes <= 0) return "Updated just now";
+  if (minutes < 60) return `Updated ${Math.round(minutes)} min ago`;
+  const hrs = Math.round(minutes / 60);
+  return `Updated ${hrs} hr ago`;
+}

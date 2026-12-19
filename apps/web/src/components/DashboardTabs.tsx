@@ -1,27 +1,32 @@
 import { useState } from "react";
 import { openVoucher, type DashboardResponse, type TripItemRecord } from "../lib/api";
-import { formatTripContext, type TripContext } from "../lib/formatTripContext";
+import type { TripContext } from "../lib/formatTripContext";
 import { ItineraryPanel } from "./ItineraryPanel";
 import { TripMap } from "./TripMap";
+import { TripSummaryCard } from "./TripSummaryCard";
 
 type TripTab = "overview" | "itinerary" | "bookings" | "budget";
 
 interface DashboardTabsProps {
   dashboard: DashboardResponse;
+  liveContext?: TripContext | null;
   token: string | null;
   activeDay: number;
   onSelectDay: (day: number) => void;
   selectedItemId: string | null;
   onSelectItem: (item: TripItemRecord | null) => void;
+  onPromptAssistant?: (prompt: string) => void;
 }
 
 export function DashboardTabs({
   dashboard,
+  liveContext,
   token,
   activeDay,
   onSelectDay,
   selectedItemId,
   onSelectItem,
+  onPromptAssistant,
 }: DashboardTabsProps) {
   const [tab, setTab] = useState<TripTab>("overview");
   const [voucherErr, setVoucherErr] = useState<string | null>(null);
@@ -46,13 +51,28 @@ export function DashboardTabs({
       {disruptions.length > 0 && (
         <div
           role="alert"
-          className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-warn"
+          className="rounded-card border border-warn bg-warn-soft p-3 text-xs text-warn"
         >
           <strong>Disruption alert:</strong>{" "}
           {disruptions[disruptions.length - 1].kind.replace("disruption_", "").replace(/_/g, " ")} —
           check chat for recovery options.
         </div>
       )}
+      <TripSummaryCard
+        context={
+          liveContext ??
+          (dashboard as { context?: TripContext }).context ??
+          trip.context ?? {
+            destination: trip.destination !== "Undecided" ? trip.destination : null,
+            start_date: trip.start_date,
+            end_date: trip.end_date,
+            budget: { amount: trip.budget_total, currency: trip.currency },
+          }
+        }
+        bookingCount={bookings.length}
+        confirmedCount={bookings.filter((b) => b.status === "confirmed").length}
+        onPromptAssistant={(p) => onPromptAssistant?.(p)}
+      />
       <div className="flex flex-wrap gap-1 border-b border-border pb-2" role="tablist">
         {(["overview", "itinerary", "bookings", "budget"] as TripTab[]).map((t) => (
           <button
@@ -70,43 +90,14 @@ export function DashboardTabs({
         ))}
       </div>
 
-      {tab === "overview" && (() => {
-        const ctx: TripContext = (dashboard as { context?: TripContext }).context ?? trip.context ?? {
-          destination: trip.destination,
-          start_date: trip.start_date,
-          end_date: trip.end_date,
-          budget: { amount: trip.budget_total, currency: trip.currency },
-        };
-        const formatted = formatTripContext(ctx);
-        return (
-          <div className="space-y-3 rounded-lg border border-border bg-surface p-4 text-xs">
+      {tab === "overview" && (
+          <div className="space-y-3 rounded-card border border-hairline bg-surface p-4 text-xs">
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-ink">{trip.title}</span>
-              <span className="rounded-full bg-panel px-2 py-0.5 font-medium capitalize text-ink">
+              <span className="rounded-pill bg-panel px-2 py-0.5 font-medium capitalize text-ink">
                 {trip.status}
               </span>
             </div>
-            <dl className="grid grid-cols-2 gap-2 text-muted">
-              <div>
-                <dt className="font-medium text-ink">Route</dt>
-                <dd>{formatted.route}</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-ink">Dates</dt>
-                <dd>{formatted.dates}</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-ink">Travellers</dt>
-                <dd>{formatted.travellers}</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-ink">Budget</dt>
-                <dd>{formatted.budget}</dd>
-              </div>
-            </dl>
-            {formatted.preferences && (
-              <p className="text-muted">Preferences: {formatted.preferences}</p>
-            )}
             <p className="text-ink">
             Next steps:{" "}
             {items.length === 0
@@ -132,8 +123,7 @@ export function DashboardTabs({
               </div>
             )}
           </div>
-        );
-      })()}
+      )}
 
       {tab === "itinerary" && (
         <div className="space-y-4">

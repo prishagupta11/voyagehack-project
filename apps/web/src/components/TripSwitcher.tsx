@@ -10,6 +10,7 @@ interface TripSwitcherProps {
   onSelectConversation: (convId: string | null) => void;
   onNewTrip: () => void;
   onRenameTrip: (title: string) => void;
+  onToggleSidebar?: () => void;
   creatingTrip: boolean;
   online: boolean;
   sessionLabel: string;
@@ -24,6 +25,7 @@ export function TripSwitcher({
   onSelectConversation,
   onNewTrip,
   onRenameTrip,
+  onToggleSidebar,
   creatingTrip,
   online,
   sessionLabel,
@@ -46,12 +48,22 @@ export function TripSwitcher({
   }
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-panel px-4 py-3">
-      <div className="flex items-center gap-3">
-        <h1 className="text-base font-semibold text-ink">AI Travel Copilot</h1>
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-panel px-4 py-3">
+      <div className="flex items-center gap-2.5">
+        {onToggleSidebar && (
+          <button
+            type="button"
+            onClick={onToggleSidebar}
+            aria-label="Open conversations"
+            className="rounded-input border border-border bg-surface px-2.5 py-1 text-xs font-medium text-ink xl:hidden"
+          >
+            ☰ Chats
+          </button>
+        )}
+        <h1 className="font-display text-base font-semibold text-ink">AI Travel Copilot</h1>
         <span
-          className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-            online ? "bg-emerald-50 text-ok" : "bg-red-50 text-err"
+          className={`rounded-pill px-2 py-0.5 text-xs font-medium ${
+            online ? "bg-ok-soft text-ok" : "bg-err-soft text-err"
           }`}
         >
           {online ? sessionLabel : "Offline"}
