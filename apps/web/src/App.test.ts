@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchHealth } from "./App";
+import { fetchHealth, parseTripIdFromPath } from "./App";
 import { computeItemsTotal, groupItemsByDay } from "./components/ItineraryPanel";
 import type { TripItemRecord } from "./lib/api";
 import { ensureAnonSession } from "./lib/supabase";
@@ -85,5 +85,13 @@ describe("ItineraryPanel helpers", () => {
     expect(grouped.get(0)?.length).toBe(1);
     expect(grouped.get(1)?.length).toBe(1);
     expect(computeItemsTotal(items)).toBe(2000);
+  });
+});
+
+describe("parseTripIdFromPath", () => {
+  it("extracts trip id from /trips/:id for refresh and deep links", () => {
+    expect(parseTripIdFromPath("/trips/abc-123")).toBe("abc-123");
+    expect(parseTripIdFromPath("/trips/abc-123/")).toBe("abc-123");
+    expect(parseTripIdFromPath("/")).toBeNull();
   });
 });

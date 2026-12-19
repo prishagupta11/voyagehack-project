@@ -85,4 +85,23 @@ describe("chatReducer", () => {
     expect(state.error).toBe("Agent turn failed");
     expect(state.lastUserText).toBe("Hello");
   });
+
+  it("updates tripContext and title on context_update SSE event", () => {
+    let state = chatReducer(initialChatState, { type: "start_send", text: "Plan Manali" });
+    state = chatReducer(state, {
+      type: "sse",
+      event: {
+        type: "context_update",
+        data: {
+          trip_id: "trip-1",
+          title: "Delhi to Manali Trip",
+          context: { origin: "Delhi", destination: "Manali" },
+        },
+      },
+    });
+    expect(state.tripId).toBe("trip-1");
+    expect(state.contextTitle).toBe("Delhi to Manali Trip");
+    expect(state.tripContext?.destination).toBe("Manali");
+    expect(state.tripUpdateCount).toBe(1);
+  });
 });

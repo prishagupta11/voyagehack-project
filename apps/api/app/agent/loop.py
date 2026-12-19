@@ -13,13 +13,19 @@ from app.agent.approval import APPROVAL_TOOL_DECLARATIONS, CONSEQUENTIAL_TOOLS, 
 from app.agent.demo_llm import DemoGeminiClient
 from app.agent.prompt import SYSTEM_PROMPT, build_turn_contents
 from app.config import settings
+from app.context import (
+    TripContext,
+    compute_missing_required,
+    derive_trip_title,
+    merge_trip_context,
+)
 from app.logging_utils import log_tool_call, trip_id_var
 from app.models import Profile
 from app.reliability import gemini_breaker
 from app.repos.conversations import add_message, list_recent_messages
 from app.repos.profiles import get_profile, upsert_profile
 from app.repos.trip_items import list_trip_items
-from app.repos.trips import get_trip
+from app.repos.trips import get_trip, load_trip_context, save_trip_context
 from app.tools.registry import call_tool, export_gemini_declarations, get_default_provider
 from app.tools.travel_provider import TravelProvider
 
@@ -40,9 +46,39 @@ _SAVE_PREFS_DECL: dict[str, Any] = {
     },
 }
 
+_UPDATE_CONTEXT_DECL: dict[str, Any] = {
+    "name": "update_trip_context",
+    "description": (
+        "Update structured TripContext fields (origin, destination, open_to_suggestions, "
+        "start_date, end_date, duration_days, flexible_dates, travellers {adults, children}, "
+        "budget {amount, currency, level}, accommodation_pref, transport_pref, interests, pace, constraints). "
+        "Partial patches are merged; relative dates like 'tomorrow' are resolved."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "patch": {"type": "object"},
+            "source": {"type": "string", "enum": ["user", "inferred"]},
+        },
+        "required": ["patch"],
+    },
+}
+
+_GET_CONTEXT_DECL: dict[str, Any] = {
+    "name": "get_trip_context",
+    "description": "Read the current TripContext and missing required slots.",
+    "parameters": {"type": "object", "properties": {}},
+}
+
+_INLINE_TOOLS = frozenset({"save_preferences", "update_trip_context", "get_trip_context"})
+
 
 def _all_declarations() -> list[dict[str, Any]]:
-    return export_gemini_declarations() + APPROVAL_TOOL_DECLARATIONS + [_SAVE_PREFS_DECL]
+    return (
+        export_gemini_declarations()
+        + APPROVAL_TOOL_DECLARATIONS
+        + [_SAVE_PREFS_DECL, _UPDATE_CONTEXT_DECL, _GET_CONTEXT_DECL]
+    )
 
 
 def _default_llm_client() -> Any:
@@ -112,6 +148,8 @@ def _tool_label(name: str, args: dict[str, Any]) -> str:
         "rebook": "Preparing rebooking proposal...",
         "apply_itinerary_change": "Preparing itinerary update...",
         "save_preferences": "Saving preferences...",
+        "update_trip_context": "Updating trip context...",
+        "get_trip_context": "Reading trip context...",
     }
     return labels.get(name, f"Running {name}...")
 
@@ -143,18 +181,27 @@ def run_agent_turn(
     profile = get_profile(sb, user_id)
     prefs = profile.preferences if profile else {}
 
-    trip_state: dict[str, Any] | None = None
+    trip_ctx = TripContext()
+    items_summary: list[dict[str, Any]] = []
     if trip_id:
         trip = get_trip(sb, user_id, trip_id)
         if trip:
+            trip_ctx = load_trip_context(trip)
             items = list_trip_items(sb, user_id, trip_id) or []
-            trip_state = {
-                "trip": trip.model_dump(mode="json"),
-                "items": [i.model_dump(mode="json") for i in items],
-            }
+            items_summary = [
+                {"id": str(i.id), "type": i.type, "day_index": i.day_index, "status": i.status}
+                for i in items
+            ]
 
-    add_message(sb, conversation_id, "user", user_message)
-    contents: list[Any] = build_turn_contents(trip_state, prefs, recent, user_message)
+    user_msg = add_message(sb, conversation_id, "user", user_message)
+    contents: list[Any] = build_turn_contents(
+        trip_ctx.model_dump(mode="json"),
+        compute_missing_required(trip_ctx),
+        prefs,
+        recent,
+        user_message,
+        items_summary=items_summary,
+    )
     client = llm_client or _default_llm_client()
     tool_config = types.GenerateContentConfig(
         system_instruction=SYSTEM_PROMPT,
@@ -199,14 +246,47 @@ def run_agent_turn(
             try:
                 futures: dict[int, Any] = {}
                 for idx, (name, args) in enumerate(calls):
-                    if name not in CONSEQUENTIAL_TOOLS and name != "save_preferences" and name not in _CONTEXT_TOOLS:
+                    if name not in CONSEQUENTIAL_TOOLS and name not in _INLINE_TOOLS and name not in _CONTEXT_TOOLS:
                         futures[idx] = pool.submit(call_tool, name, args)
 
                 for idx, (name, args) in enumerate(calls):
                     t0 = time.monotonic()
                     ok = True
                     try:
-                        if name == "save_preferences":
+                        if name == "get_trip_context":
+                            res: Any = {
+                                "context": trip_ctx.model_dump(mode="json"),
+                                "missing_required": compute_missing_required(trip_ctx),
+                            }
+                        elif name == "update_trip_context":
+                            patch = args.get("patch") if isinstance(args.get("patch"), dict) else {}
+                            src = args.get("source") if args.get("source") in ("user", "inferred") else "user"
+                            updated_ctx, changes = merge_trip_context(trip_ctx, patch, source=src)
+                            updated_title = derive_trip_title(updated_ctx)
+                            if trip_id and changes:
+                                updated_trip = save_trip_context(
+                                    sb, user_id, trip_id, updated_ctx, changes, message_id=user_msg.id
+                                )
+                                if not updated_trip:
+                                    raise RuntimeError("Failed to persist trip context")
+                                updated_title = updated_trip.title
+                            trip_ctx = updated_ctx
+                            if changes:
+                                yield {
+                                    "type": "context_update",
+                                    "data": {
+                                        "trip_id": str(trip_id) if trip_id else None,
+                                        "context": trip_ctx.model_dump(mode="json"),
+                                        "title": updated_title,
+                                        "missing_required": compute_missing_required(trip_ctx),
+                                    },
+                                }
+                            res = {
+                                "context": trip_ctx.model_dump(mode="json"),
+                                "missing_required": compute_missing_required(trip_ctx),
+                                "changed": [c["field"] for c in changes],
+                            }
+                        elif name == "save_preferences":
                             merged = {**prefs, **(args.get("preferences") or {})}
                             updated_profile = (
                                 profile.model_copy(update={"preferences": merged})
@@ -278,4 +358,10 @@ def run_agent_turn(
         final_text,
         tool_calls=recorded_calls or None,
     )
-    yield {"type": "done", "data": {"conversation_id": str(conversation_id)}}
+    yield {
+        "type": "done",
+        "data": {
+            "conversation_id": str(conversation_id),
+            "trip_id": str(trip_id) if trip_id else None,
+        },
+    }

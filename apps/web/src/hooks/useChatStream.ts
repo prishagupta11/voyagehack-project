@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { API_BASE, type MessageRecord, type PendingActionRecord } from "../lib/api";
+import type { TripContext } from "../lib/formatTripContext";
 
 export interface ToolActivity {
   name: string;
@@ -23,6 +24,9 @@ export interface ChatState {
   error: string | null;
   lastUserText: string | null;
   conversationId: string | null;
+  tripId: string | null;
+  tripContext: TripContext | null;
+  contextTitle: string | null;
   tripUpdateCount: number;
 }
 
@@ -32,11 +36,26 @@ export type SseEvent =
   | { type: "tool_result"; data: { name: string; summary: string } }
   | { type: "proposal"; data: { pending_action: PendingActionRecord } }
   | { type: "trip_update"; data: { trip_id: string } }
+  | {
+      type: "context_update";
+      data: {
+        trip_id: string | null;
+        context: TripContext;
+        title?: string;
+        missing_required?: string[];
+      };
+    }
   | { type: "error"; data: { message: string } }
-  | { type: "done"; data: { conversation_id?: string } };
+  | { type: "done"; data: { conversation_id?: string; trip_id?: string | null } };
 
 export type ChatAction =
-  | { type: "load_history"; conversationId: string | null; records: MessageRecord[] }
+  | {
+      type: "load_history";
+      conversationId: string | null;
+      records: MessageRecord[];
+      tripId?: string | null;
+      tripContext?: TripContext | null;
+    }
   | { type: "start_send"; text: string }
   | { type: "sse"; event: SseEvent }
   | { type: "stream_error"; message: string }
@@ -48,6 +67,9 @@ export const initialChatState: ChatState = {
   error: null,
   lastUserText: null,
   conversationId: null,
+  tripId: null,
+  tripContext: null,
+  contextTitle: null,
   tripUpdateCount: 0,
 };
 
@@ -95,6 +117,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return {
         ...initialChatState,
         conversationId: action.conversationId,
+        tripId: action.tripId ?? null,
+        tripContext: action.tripContext ?? null,
         messages: action.records.map((r) => ({
           id: r.id,
           role: r.role,
@@ -181,6 +205,15 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       if (ev.type === "trip_update") {
         return { ...state, tripUpdateCount: state.tripUpdateCount + 1 };
       }
+      if (ev.type === "context_update") {
+        return {
+          ...state,
+          tripId: ev.data.trip_id ?? state.tripId,
+          tripContext: ev.data.context,
+          contextTitle: ev.data.title ?? state.contextTitle,
+          tripUpdateCount: state.tripUpdateCount + 1,
+        };
+      }
       if (ev.type === "error") {
         return { ...state, streaming: false, error: ev.data.message };
       }
@@ -189,6 +222,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           ...state,
           streaming: false,
           conversationId: ev.data.conversation_id || state.conversationId,
+          tripId: ev.data.trip_id ?? state.tripId,
         };
       }
       return state;
@@ -259,10 +293,18 @@ export function useChatStream(token: string | null, tripId: string | null) {
     [token, tripId, state.conversationId]
   );
 
-  const loadHistory = useCallback((conversationId: string | null, records: MessageRecord[]) => {
-    abortRef.current?.abort();
-    dispatch({ type: "load_history", conversationId, records });
-  }, []);
+  const loadHistory = useCallback(
+    (
+      conversationId: string | null,
+      records: MessageRecord[],
+      tripId: string | null = null,
+      tripContext: TripContext | null = null
+    ) => {
+      abortRef.current?.abort();
+      dispatch({ type: "load_history", conversationId, records, tripId, tripContext });
+    },
+    []
+  );
 
   const updateProposal = useCallback((action: PendingActionRecord) => {
     dispatch({ type: "update_proposal", action });

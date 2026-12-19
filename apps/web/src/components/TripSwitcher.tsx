@@ -1,3 +1,4 @@
+import { useState, type FormEvent } from "react";
 import type { ConversationRecord, TripRecord } from "../lib/api";
 
 interface TripSwitcherProps {
@@ -8,6 +9,7 @@ interface TripSwitcherProps {
   selectedConvId: string | null;
   onSelectConversation: (convId: string | null) => void;
   onNewTrip: () => void;
+  onRenameTrip: (title: string) => void;
   creatingTrip: boolean;
   online: boolean;
   sessionLabel: string;
@@ -21,10 +23,28 @@ export function TripSwitcher({
   selectedConvId,
   onSelectConversation,
   onNewTrip,
+  onRenameTrip,
   creatingTrip,
   online,
   sessionLabel,
 }: TripSwitcherProps) {
+  const [editing, setEditing] = useState(false);
+  const [draftTitle, setDraftTitle] = useState("");
+  const activeTrip = trips.find((t) => t.id === selectedTripId);
+
+  function startRename() {
+    if (!activeTrip) return;
+    setDraftTitle(activeTrip.title);
+    setEditing(true);
+  }
+
+  function submitRename(e: FormEvent) {
+    e.preventDefault();
+    const trimmed = draftTitle.trim();
+    if (trimmed) onRenameTrip(trimmed);
+    setEditing(false);
+  }
+
   return (
     <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-panel px-4 py-3">
       <div className="flex items-center gap-3">
@@ -81,6 +101,37 @@ export function TripSwitcher({
         >
           {creatingTrip ? "Creating..." : "New trip"}
         </button>
+
+        {activeTrip && !editing && (
+          <button
+            type="button"
+            onClick={startRename}
+            className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-ink hover:bg-panel"
+          >
+            Rename
+          </button>
+        )}
+        {editing && (
+          <form onSubmit={submitRename} className="flex items-center gap-1">
+            <input
+              aria-label="Trip title"
+              value={draftTitle}
+              onChange={(e) => setDraftTitle(e.target.value)}
+              className="w-36 rounded-md border border-border bg-surface px-2 py-1 text-ink"
+              autoFocus
+            />
+            <button type="submit" className="rounded-md bg-accent px-2 py-1 text-white">
+              Save
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              className="rounded-md border border-border px-2 py-1 text-muted"
+            >
+              Cancel
+            </button>
+          </form>
+        )}
       </div>
     </header>
   );

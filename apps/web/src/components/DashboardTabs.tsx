@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { openVoucher, type DashboardResponse, type TripItemRecord } from "../lib/api";
+import { formatTripContext, type TripContext } from "../lib/formatTripContext";
 import { ItineraryPanel } from "./ItineraryPanel";
 import { TripMap } from "./TripMap";
 
@@ -69,19 +70,44 @@ export function DashboardTabs({
         ))}
       </div>
 
-      {tab === "overview" && (
-        <div className="space-y-3 rounded-lg border border-border bg-surface p-4 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold text-ink">{trip.title}</span>
-            <span className="rounded-full bg-panel px-2 py-0.5 font-medium capitalize text-ink">
-              {trip.status}
-            </span>
-          </div>
-          <p className="text-muted">Destination: {trip.destination}</p>
-          <p className="text-muted">
-            Dates: {trip.start_date || "TBD"} – {trip.end_date || "TBD"}
-          </p>
-          <p className="text-ink">
+      {tab === "overview" && (() => {
+        const ctx: TripContext = (dashboard as { context?: TripContext }).context ?? trip.context ?? {
+          destination: trip.destination,
+          start_date: trip.start_date,
+          end_date: trip.end_date,
+          budget: { amount: trip.budget_total, currency: trip.currency },
+        };
+        const formatted = formatTripContext(ctx);
+        return (
+          <div className="space-y-3 rounded-lg border border-border bg-surface p-4 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-semibold text-ink">{trip.title}</span>
+              <span className="rounded-full bg-panel px-2 py-0.5 font-medium capitalize text-ink">
+                {trip.status}
+              </span>
+            </div>
+            <dl className="grid grid-cols-2 gap-2 text-muted">
+              <div>
+                <dt className="font-medium text-ink">Route</dt>
+                <dd>{formatted.route}</dd>
+              </div>
+              <div>
+                <dt className="font-medium text-ink">Dates</dt>
+                <dd>{formatted.dates}</dd>
+              </div>
+              <div>
+                <dt className="font-medium text-ink">Travellers</dt>
+                <dd>{formatted.travellers}</dd>
+              </div>
+              <div>
+                <dt className="font-medium text-ink">Budget</dt>
+                <dd>{formatted.budget}</dd>
+              </div>
+            </dl>
+            {formatted.preferences && (
+              <p className="text-muted">Preferences: {formatted.preferences}</p>
+            )}
+            <p className="text-ink">
             Next steps:{" "}
             {items.length === 0
               ? "Ask the assistant to recommend destinations or build an itinerary."
@@ -103,10 +129,11 @@ export function DashboardTabs({
                   </li>
                 ))}
               </ul>
-            </div>
-          )}
-        </div>
-      )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {tab === "itinerary" && (
         <div className="space-y-4">

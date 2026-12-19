@@ -1,3 +1,5 @@
+import type { TripContext } from "./formatTripContext";
+
 export const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export interface TripRecord {
@@ -8,6 +10,8 @@ export interface TripRecord {
   status: string;
   currency: string;
   budget_total?: string | null;
+  context?: TripContext;
+  title_custom?: boolean;
 }
 
 export interface TripItemRecord {
@@ -72,6 +76,13 @@ export interface DashboardResponse {
   events: TripEventRecord[];
 }
 
+export interface TripStateResponse extends DashboardResponse {
+  context: TripContext;
+  missing_required: string[];
+  conversation_id: string | null;
+  messages: MessageRecord[];
+}
+
 export interface ConversationRecord {
   id: string;
   user_id: string;
@@ -131,6 +142,17 @@ export function fetchTripDetail(token: string, tripId: string): Promise<TripWith
 
 export function fetchDashboard(token: string, tripId: string): Promise<DashboardResponse> {
   return apiJson<DashboardResponse>(`/api/trips/${tripId}/dashboard`, token);
+}
+
+export function fetchTripState(token: string, tripId: string): Promise<TripStateResponse> {
+  return apiJson<TripStateResponse>(`/api/trips/${tripId}/state`, token);
+}
+
+export function renameTrip(token: string, tripId: string, title: string): Promise<TripRecord> {
+  return apiJson<TripRecord>(`/api/trips/${tripId}`, token, {
+    method: "PATCH",
+    body: JSON.stringify({ title }),
+  });
 }
 
 export async function openVoucher(token: string, bookingId: string): Promise<void> {

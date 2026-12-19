@@ -10,12 +10,19 @@ import {
   fetchDashboard,
   fetchMessages,
   fetchTrips,
+  fetchTripState,
+  renameTrip,
   type ConversationRecord,
   type DashboardResponse,
   type TripItemRecord,
   type TripRecord,
 } from "./lib/api";
 import { ensureAnonSession } from "./lib/supabase";
+
+export function parseTripIdFromPath(pathname: string): string | null {
+  const m = /^\/trips\/([^/]+)\/?$/.exec(pathname);
+  return m ? decodeURIComponent(m[1]) : null;
+}
 
 export interface HealthResponse {
   status: string;
@@ -56,12 +63,14 @@ export function App() {
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<ConversationRecord[]>([]);
   const [loadingInit, setLoadingInit] = useState(true);
+  const [restoringTrip, setRestoringTrip] = useState(false);
   const [creatingTrip, setCreatingTrip] = useState(false);
   const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
   const [mobileTab, setMobileTab] = useState<"chat" | "trip">("chat");
   const [input, setInput] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dashSeqRef = useRef(0);
+  const restoreSeqRef = useRef(0);
 
   const { state, sendMessage, loadHistory, updateProposal } = useChatStream(token, selectedTripId);
 
@@ -105,6 +114,37 @@ export function App() {
     };
   }, []);
 
+  const restoreTrip = useCallback(
+    async (accessToken: string, tripId: string, pushUrl = true) => {
+      const reqId = ++restoreSeqRef.current;
+      ++dashSeqRef.current;
+      setSelectedTripId(tripId);
+      loadHistory(null, [], tripId, null);
+      setRestoringTrip(true);
+      setDashboardLoading(true);
+      setDashboardError(null);
+      if (pushUrl && typeof window !== "undefined" && window.location.pathname !== `/trips/${tripId}`) {
+        window.history.pushState({}, "", `/trips/${tripId}`);
+      }
+      try {
+        const st = await fetchTripState(accessToken, tripId);
+        if (restoreSeqRef.current !== reqId) return;
+        setDashboard(st);
+        setActiveDay(0);
+        loadHistory(st.conversation_id, st.messages, tripId, st.context);
+      } catch (err: unknown) {
+        if (restoreSeqRef.current !== reqId) return;
+        setDashboardError(err instanceof Error ? err.message : "Failed to load trip state");
+      } finally {
+        if (restoreSeqRef.current === reqId) {
+          setRestoringTrip(false);
+          setDashboardLoading(false);
+        }
+      }
+    },
+    [loadHistory]
+  );
+
   useEffect(() => {
     let active = true;
     ensureAnonSession()
@@ -123,9 +163,18 @@ export function App() {
         ]);
         if (!active) return;
         setTrips(tripList);
-        if (tripList.length > 0) setSelectedTripId(tripList[0].id);
         setConversations(convList);
-        setLoadingInit(false);
+        const urlTripId =
+          typeof window !== "undefined" ? parseTripIdFromPath(window.location.pathname) : null;
+        const targetId =
+          (urlTripId && tripList.some((t) => t.id === urlTripId) ? urlTripId : null) ||
+          urlTripId ||
+          tripList[0]?.id ||
+          null;
+        if (targetId) {
+          await restoreTrip(session.access_token, targetId, false);
+        }
+        if (active) setLoadingInit(false);
       })
       .catch(() => {
         if (active) {
@@ -136,29 +185,99 @@ export function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [restoreTrip]);
+
+  useEffect(() => {
+    if (!token) return;
+    const onPop = () => {
+      const tid = parseTripIdFromPath(window.location.pathname);
+      if (tid) void restoreTrip(token, tid, false);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [token, restoreTrip]);
+
+  useEffect(() => {
+    if (!token || !state.tripId) return;
+    if (state.tripId !== selectedTripId) {
+      setSelectedTripId(state.tripId);
+      if (typeof window !== "undefined" && window.location.pathname !== `/trips/${state.tripId}`) {
+        window.history.pushState({}, "", `/trips/${state.tripId}`);
+      }
+      fetchTrips(token).then(setTrips).catch(() => {});
+      fetchConversations(token).then(setConversations).catch(() => {});
+    }
+    if (state.contextTitle) {
+      setTrips((prev) =>
+        prev.map((t) =>
+          t.id === state.tripId && !t.title_custom ? { ...t, title: state.contextTitle! } : t
+        )
+      );
+    }
+  }, [token, state.tripId, state.contextTitle, state.conversationId, selectedTripId]);
+
+  async function handleSelectTrip(tripId: string | null) {
+    if (!tripId || !token) {
+      ++restoreSeqRef.current;
+      ++dashSeqRef.current;
+      setRestoringTrip(false);
+      setSelectedTripId(null);
+      setDashboard(null);
+      setDashboardLoading(false);
+      setDashboardError(null);
+      loadHistory(null, []);
+      if (typeof window !== "undefined" && window.location.pathname !== "/") {
+        window.history.pushState({}, "", "/");
+      }
+      return;
+    }
+    await restoreTrip(token, tripId, true);
+  }
 
   async function handleSelectConversation(convId: string | null) {
     if (!convId || !token) {
-      loadHistory(null, []);
+      ++restoreSeqRef.current;
+      setRestoringTrip(false);
+      loadHistory(null, [], selectedTripId);
       return;
     }
+    const conv = conversations.find((c) => c.id === convId);
+    if (conv?.trip_id) {
+      await restoreTrip(token, conv.trip_id, true);
+      return;
+    }
+    const reqId = ++restoreSeqRef.current;
+    setRestoringTrip(false);
     const msgs = await fetchMessages(token, convId).catch(() => []);
+    if (restoreSeqRef.current !== reqId) return;
     loadHistory(convId, msgs);
+  }
+
+  async function handleRenameTrip(title: string) {
+    if (!token || !selectedTripId) return;
+    const updated = await renameTrip(token, selectedTripId, title);
+    setTrips((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    setDashboard((prev) => (prev ? { ...prev, trip: { ...prev.trip, title: updated.title } } : prev));
   }
 
   async function handleNewTrip() {
     if (!token || creatingTrip) return;
+    ++restoreSeqRef.current;
+    ++dashSeqRef.current;
+    setRestoringTrip(false);
     setCreatingTrip(true);
     try {
       const trip = await createTrip(token, {
-        title: `Trip ${trips.length + 1}`,
+        title: "New trip",
         destination: "Undecided",
         travellers: 1,
       });
       setTrips((prev) => [trip, ...prev]);
       setSelectedTripId(trip.id);
-      loadHistory(null, []);
+      loadHistory(null, [], trip.id, {});
+      if (typeof window !== "undefined") {
+        window.history.pushState({}, "", `/trips/${trip.id}`);
+      }
       inputRef.current?.focus();
     } finally {
       setCreatingTrip(false);
@@ -167,7 +286,7 @@ export function App() {
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!input.trim() || state.streaming || !online || !token) return;
+    if (!input.trim() || state.streaming || restoringTrip || !online || !token) return;
     const text = input;
     setInput("");
     void sendMessage(text);
@@ -181,11 +300,12 @@ export function App() {
       <TripSwitcher
         trips={trips}
         selectedTripId={selectedTripId}
-        onSelectTrip={setSelectedTripId}
+        onSelectTrip={(id) => void handleSelectTrip(id)}
         conversations={conversations}
         selectedConvId={state.conversationId}
         onSelectConversation={(id) => void handleSelectConversation(id)}
         onNewTrip={() => void handleNewTrip()}
+        onRenameTrip={(title) => void handleRenameTrip(title)}
         creatingTrip={creatingTrip}
         online={online}
         sessionLabel={sessionLabel}
@@ -272,12 +392,12 @@ export function App() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={online ? "Ask about destinations, flights, hotels..." : "You are offline"}
-              disabled={!online || state.streaming}
+              disabled={!online || state.streaming || restoringTrip}
               className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-accent focus:outline-none disabled:opacity-60"
             />
             <button
               type="submit"
-              disabled={!online || state.streaming || !input.trim() || !token}
+              disabled={!online || state.streaming || restoringTrip || !input.trim() || !token}
               className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {state.streaming ? "Sending..." : "Send"}

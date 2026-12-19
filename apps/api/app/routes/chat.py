@@ -12,7 +12,7 @@ from app.agent.loop import run_agent_turn
 from app.auth import get_current_user_id
 from app.config import settings
 from app.db import get_supabase
-from app.models import Conversation, Message
+from app.models import Conversation, Message, TripCreate
 from app.reliability import chat_rate_limiter
 from app.repos.conversations import (
     create_conversation,
@@ -20,7 +20,7 @@ from app.repos.conversations import (
     list_conversations,
     list_messages,
 )
-from app.repos.trips import get_trip
+from app.repos.trips import create_trip, get_trip
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -56,10 +56,26 @@ def chat_stream(
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
             )
+        if body.trip_id and conv.trip_id and body.trip_id != conv.trip_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="trip_id does not match conversation",
+            )
+        if body.trip_id and conv.trip_id is None:
+            sb.table("conversations").update({"trip_id": str(body.trip_id)}).eq(
+                "id", str(conv.id)
+            ).eq("user_id", str(user_id)).execute()
         trip_id = body.trip_id or conv.trip_id
     else:
-        conv = create_conversation(sb, user_id, trip_id=body.trip_id)
         trip_id = body.trip_id
+        if trip_id is None:
+            new_trip = create_trip(
+                sb,
+                user_id,
+                TripCreate(title="New trip", destination="Undecided", currency="INR"),
+            )
+            trip_id = new_trip.id
+        conv = create_conversation(sb, user_id, trip_id=trip_id)
 
     def event_stream() -> Iterator[str]:
         sent_done = False

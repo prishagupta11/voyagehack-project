@@ -49,6 +49,8 @@ class TripCreate(BaseModel):
 class Trip(TripCreate):
     id: UUID
     user_id: UUID
+    context: dict[str, Any] = Field(default_factory=dict)
+    title_custom: bool = False
 
 
 class TripItemCreate(BaseModel):
