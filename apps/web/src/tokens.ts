@@ -1,0 +1,36 @@
+export const TOKENS = {
+  colors: {
+    surface: "#f8fafc",
+    panel: "#ffffff",
+    subtle: "#f1f5f9",
+    ink: "#0f172a",
+    muted: "#475569",
+    border: "#cbd5e1",
+    hairline: "#e2e8f0",
+    accent: "#0369a1",
+    "accent-soft": "#e0f2fe",
+    "accent-ink": "#0c4a6e",
+    ok: "#15803d",
+    "ok-soft": "#dcfce7",
+    warn: "#b45309",
+    "warn-soft": "#fef3c7",
+    err: "#b91c1c",
+    "err-soft": "#fee2e2",
+    "on-accent": "#ffffff",
+  },
+  fontFamily: {
+    sans: ["Inter", "system-ui", "-apple-system", "sans-serif"],
+    display: ["Plus Jakarta Sans", "Inter", "system-ui", "sans-serif"],
+  },
+  spacing: {
+    page: "1.5rem",
+    card: "1.25rem",
+    gap: "0.75rem",
+    sidebar: "17rem",
+  },
+  borderRadius: {
+    card: "0.75rem",
+    input: "0.625rem",
+    pill: "9999px",
+  },
+} as const;

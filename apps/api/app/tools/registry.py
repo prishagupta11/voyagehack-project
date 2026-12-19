@@ -1,8 +1,12 @@
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, Field
+
+from app.providers.aggregator import search_all
+from app.providers.models import SearchQuery, Vertical
 
 from app.tools.bookings_read import (
     AnswerBookingQuestionInput,
@@ -47,11 +51,53 @@ def get_default_provider() -> MockProvider:
     return _provider
 
 
+def _run_search(vertical: Vertical, query: SearchQuery) -> dict[str, Any]:
+    res = asyncio.run(search_all(vertical, query))
+    return res.model_dump(mode="json")
+
+
+def _search_flights_tool(
+    origin: str, destination: str, depart_date: str, travellers: int = 1, refresh: bool = False
+) -> dict[str, Any]:
+    return _run_search(
+        "flights",
+        SearchQuery(origin=origin, destination=destination, depart_date=depart_date, travellers=travellers, refresh=refresh),
+    )
+
+
+def _search_hotels_tool(
+    destination: str, check_in: str, check_out: str, guests: int = 1, refresh: bool = False
+) -> dict[str, Any]:
+    return _run_search(
+        "hotels",
+        SearchQuery(destination=destination, check_in=check_in, check_out=check_out, travellers=guests, refresh=refresh),
+    )
+
+
+def _search_buses_tool(
+    origin: str, destination: str, depart_date: str, travellers: int = 1, refresh: bool = False
+) -> dict[str, Any]:
+    return _run_search(
+        "buses",
+        SearchQuery(origin=origin, destination=destination, depart_date=depart_date, travellers=travellers, refresh=refresh),
+    )
+
+
+def _search_trains_tool(
+    origin: str, destination: str, depart_date: str, travellers: int = 1, refresh: bool = False
+) -> dict[str, Any]:
+    return _run_search(
+        "trains",
+        SearchQuery(origin=origin, destination=destination, depart_date=depart_date, travellers=travellers, refresh=refresh),
+    )
+
+
 class SearchFlightsInput(BaseModel):
-    origin: str = Field(min_length=3, max_length=5)
+    origin: str = Field(min_length=2, max_length=60)
     destination: str = Field(min_length=1)
     depart_date: str
     travellers: int = Field(default=1, gt=0)
+    refresh: bool = False
 
 
 class SearchHotelsInput(BaseModel):
@@ -59,6 +105,23 @@ class SearchHotelsInput(BaseModel):
     check_in: str
     check_out: str
     guests: int = Field(default=1, gt=0)
+    refresh: bool = False
+
+
+class SearchBusesInput(BaseModel):
+    origin: str = Field(min_length=2, max_length=60)
+    destination: str = Field(min_length=1)
+    depart_date: str
+    travellers: int = Field(default=1, gt=0)
+    refresh: bool = False
+
+
+class SearchTrainsInput(BaseModel):
+    origin: str = Field(min_length=2, max_length=60)
+    destination: str = Field(min_length=1)
+    depart_date: str
+    travellers: int = Field(default=1, gt=0)
+    refresh: bool = False
 
 
 class SearchTransfersInput(BaseModel):
@@ -113,14 +176,24 @@ TOOLS: dict[str, ToolSpec] = {
         description="Compute route duration, distance, and encoded polyline between two coordinates.",
     ),
     "search_flights": ToolSpec(
-        fn=_provider.search_flights,
+        fn=_search_flights_tool,
         input_model=SearchFlightsInput,
-        description="Search simulated flight offers from an origin airport to a destination.",
+        description="Search flight offers across enabled providers (or external redirect links).",
     ),
     "search_hotels": ToolSpec(
-        fn=_provider.search_hotels,
+        fn=_search_hotels_tool,
         input_model=SearchHotelsInput,
-        description="Search simulated hotel offers at a destination.",
+        description="Search hotel offers across enabled providers (or external redirect links).",
+    ),
+    "search_buses": ToolSpec(
+        fn=_search_buses_tool,
+        input_model=SearchBusesInput,
+        description="Search bus offers across enabled providers (or external redirect links).",
+    ),
+    "search_trains": ToolSpec(
+        fn=_search_trains_tool,
+        input_model=SearchTrainsInput,
+        description="Search train offers across enabled providers (or external redirect links).",
     ),
     "search_transfers": ToolSpec(
         fn=_provider.search_transfers,

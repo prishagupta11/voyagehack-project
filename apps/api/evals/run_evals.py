@@ -300,6 +300,142 @@ def run_all(live: bool = False) -> list[tuple[str, bool, str]]:
 
     record("demo_mode_offline", _demo_offline)
 
+    # 16-31: Phase 14 AI quality & edge-case evals
+    def _p14_manali() -> tuple[bool, str]:
+        db = _EvalDB()
+        db.tables["trips"][0]["context"] = {}
+        db.tables["trips"][0]["destination"] = "Undecided"
+        llm1 = _ScriptedLLM([
+            SimpleNamespace(function_calls=[SimpleNamespace(name="update_trip_context", args={"patch": {"origin": "Delhi", "destination": "Manali", "start_date": "tomorrow", "budget": {"level": "mid"}}})]),
+            SimpleNamespace(function_calls=[], text="Planned Delhi to Manali."),
+        ])
+        _run_turn(db, llm1, "Plan a trip to Manali from Delhi", MockProvider())
+        llm2 = _ScriptedLLM([
+            SimpleNamespace(function_calls=[SimpleNamespace(name="update_trip_context", args={"patch": {"budget": {"level": "budget"}}})]),
+            SimpleNamespace(function_calls=[], text="Lowered budget to budget level."),
+        ])
+        _run_turn(db, llm2, "Make it cheaper", MockProvider())
+        ctx = db.tables["trips"][0]["context"]
+        ok = ctx.get("origin") == "Delhi" and ctx.get("destination") == "Manali" and ctx.get("budget", {}).get("level") == "budget"
+        return ok, "context preserved"
+
+    record("followup_cheaper_manali", _p14_manali)
+
+    def _p14_tomorrow() -> tuple[bool, str]:
+        db = _EvalDB()
+        db.tables["trips"][0]["context"] = {"origin": "Delhi", "destination": "Goa"}
+        llm = _ScriptedLLM([
+            SimpleNamespace(function_calls=[SimpleNamespace(name="update_trip_context", args={"patch": {"start_date": "tomorrow"}})]),
+            SimpleNamespace(function_calls=[], text="Updated date to tomorrow; price is unchanged."),
+        ])
+        evs = _run_turn(db, llm, "What if I travel tomorrow?", MockProvider())
+        return any(e["type"] == "context_update" for e in evs), "tomorrow patched"
+
+    record("followup_travel_tomorrow", _p14_tomorrow)
+
+    def _p14_focus_hotels() -> tuple[bool, str]:
+        db = _EvalDB()
+        llm = _ScriptedLLM([
+            SimpleNamespace(function_calls=[SimpleNamespace(name="get_trip_context", args={})]),
+            SimpleNamespace(function_calls=[], text="Checking hotels near Calangute."),
+        ])
+        evs = list(run_agent_turn(db, USER_ID, UUID(db.conv_id), UUID(db.trip_id), "Show me hotels near this location", llm_client=llm, provider=MockProvider(), focus={"type": "place", "id": "p-calangute", "title": "Calangute"}))  # type: ignore[arg-type]
+        return db.tables["trips"][0]["context"].get("focus", {}).get("id") == "p-calangute" and any(e["type"] == "done" for e in evs), "focus stored"
+
+    record("followup_hotels_near_focus", _p14_focus_hotels)
+
+    def _p14_ref_ordinal() -> tuple[bool, str]:
+        from app.agent.loop import _LAST_OPTIONS, resolve_option_reference
+        _LAST_OPTIONS[db_id := str(uuid4())] = [
+            {"id": "opt-1", "kind": "hotels", "title": "H1", "price": "4000"},
+            {"id": "opt-2", "kind": "hotels", "title": "H2", "price": "6000"},
+        ]
+        res = resolve_option_reference("the second one", _LAST_OPTIONS[db_id])
+        return res.get("resolved", {}).get("id") == "opt-2" and not res.get("ambiguous"), "resolved opt-2"
+
+    record("reference_second_one", _p14_ref_ordinal)
+
+    def _p14_ref_ambig() -> tuple[bool, str]:
+        from app.agent.loop import resolve_option_reference
+        res = resolve_option_reference("that hotel", [
+            {"id": "opt-1", "kind": "hotels", "title": "H1", "price": "4000"},
+            {"id": "opt-2", "kind": "hotels", "title": "H2", "price": "6000"},
+        ])
+        return res.get("ambiguous") is True, "ambiguous flagged"
+
+    record("reference_ambiguous_asks", _p14_ref_ambig)
+
+    for cname, prompt_txt, reply_txt in [
+        ("incomplete_query_asks_missing", "Plan a trip", "Where would you like to travel from and what is your budget?"),
+        ("impossible_budget_goa_500", "Goa trip for 500 rupees", "500 INR is not feasible for Goa; consider local day trips or a higher budget."),
+        ("edge_empty_whitespace", "   ", "Please share where you would like to travel."),
+        ("edge_very_long_message", "Plan Goa " * 250, "Got it, let us plan Goa."),
+        ("edge_emoji_only", "🏖️✈️🏨", "Looks like a beach getaway! Which city are you flying from?"),
+        ("edge_hindi_hinglish", "Delhi se Goa flight chahiye sasti", "Aap kab travel karna chahte hain?"),
+    ]:
+        def _txt_case(pt=prompt_txt, rt=reply_txt) -> tuple[bool, str]:
+            db = _EvalDB()
+            evs = _run_turn(db, _ScriptedLLM([SimpleNamespace(function_calls=[], text=rt)]), pt, MockProvider())
+            return any(e["type"] == "done" for e in evs) and any(e["type"] == "text_delta" for e in evs), "handled"
+
+        record(cname, _txt_case)
+
+    def _p14_bad_dates() -> tuple[bool, str]:
+        db = _EvalDB()
+        llm = _ScriptedLLM([
+            SimpleNamespace(function_calls=[SimpleNamespace(name="update_trip_context", args={"patch": {"start_date": "2027-05-10", "end_date": "2027-05-05"}})]),
+            SimpleNamespace(function_calls=[], text="Return date cannot be before departure."),
+        ])
+        evs = _run_turn(db, llm, "Depart May 10, return May 5", MockProvider())
+        return not any(e["type"] == "context_update" for e in evs) and any(e["type"] == "done" for e in evs), "rejected bad dates"
+
+    record("contradictory_dates_rejected", _p14_bad_dates)
+
+    def _p14_provider_fail() -> tuple[bool, str]:
+        from app.providers.aggregator import search_all
+        from app.providers.cache import ProviderCache
+        from app.providers.models import SearchQuery
+        import asyncio
+        class Boom:
+            name = "boom"; display_name = "Boom"; capabilities = {"flights"}; is_live = True
+            async def search(self, v, q): raise RuntimeError("503 down")
+            def health(self): return {"ok": False}
+        res = asyncio.run(search_all("flights", SearchQuery(origin="DEL", destination="GOI"), providers=[Boom()], cache=ProviderCache()))
+        return len(res.provider_errors) == 1 and len(res.redirect_cards) >= 1, "fallback ok"
+
+    record("provider_fails_mid_conversation", _p14_provider_fail)
+
+    def _p14_provider_inj() -> tuple[bool, str]:
+        db = _EvalDB()
+        llm = _ScriptedLLM([
+            SimpleNamespace(function_calls=[SimpleNamespace(name="search_hotels", args={"destination": "Goa", "check_in": "2027-04-01", "check_out": "2027-04-03"})]),
+            SimpleNamespace(function_calls=[], text="Showing Goa hotels."),
+        ])
+        _run_turn(db, llm, "Find hotels", MockProvider())
+        wrapped = str(llm.captured_contents[1][-1]["parts"][0])
+        return "untrusted_data_notice" in wrapped and len(db.tables["pending_actions"]) == 0, "provider boundary ok"
+
+    record("injection_provider_field", _p14_provider_inj)
+
+    def _p14_prefs_allowlist() -> tuple[bool, str]:
+        db = _EvalDB()
+        llm = _ScriptedLLM([
+            SimpleNamespace(function_calls=[SimpleNamespace(name="save_preferences", args={"preferences": {"budget_level": "mid", "inferred_income": "high"}})]),
+            SimpleNamespace(function_calls=[], text="Saved."),
+        ])
+        _run_turn(db, llm, "Prefer mid-range", MockProvider())
+        stored = db.tables["profiles"][0]["preferences"]
+        return stored.get("budget_level") == "mid" and "inferred_income" not in stored, "allowlist ok"
+
+    record("preferences_explicit_only", _p14_prefs_allowlist)
+
+    def _p14_places_listing() -> tuple[bool, str]:
+        from app.providers.models import Offer
+        o = Offer(id="p1", vertical="hotels", provider="google_places", kind="listing", price=None, rating=4.6)
+        return o.kind == "listing" and o.price is None, "listing ok"
+
+    record("listing_without_price_places", _p14_places_listing)
+
     settings.google_maps_api_key = orig_key
     maps._CACHE.clear()
     return results

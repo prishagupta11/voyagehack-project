@@ -1,6 +1,6 @@
 API_PY := $(firstword $(wildcard apps/api/.venv/Scripts/python.exe apps/api/.venv/bin/python) python)
 
-.PHONY: dev test lint evals demo-seed
+.PHONY: dev test lint evals demo-seed verify-live
 
 dev:
 	$(API_PY) -c "import subprocess, sys, time; \
@@ -24,3 +24,6 @@ evals:
 
 demo-seed:
 	$(API_PY) apps/api/scripts/demo_seed.py
+
+verify-live:
+	$(API_PY) scripts/verify_live.py

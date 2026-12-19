@@ -1,3 +1,5 @@
+import type { TripContext } from "./formatTripContext";
+
 export const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export interface TripRecord {
@@ -8,6 +10,8 @@ export interface TripRecord {
   status: string;
   currency: string;
   budget_total?: string | null;
+  context?: TripContext;
+  title_custom?: boolean;
 }
 
 export interface TripItemRecord {
@@ -38,11 +42,31 @@ export interface BookingRecord {
   item_id: string | null;
   provider: string;
   provider_ref: string;
-  status: "confirmed" | "cancelled" | "modified";
+  status: "confirmed" | "cancelled" | "modified" | "confirmed_by_user";
   price: string;
   currency: string;
   voucher: Record<string, unknown>;
   policy: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ShortlistRecord {
+  id: string;
+  trip_id: string;
+  kind: string;
+  snapshot: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ExpenseRecord {
+  id: string;
+  trip_id: string;
+  category: "transport" | "stay" | "food" | "activity" | "other";
+  amount: string;
+  currency: string;
+  note: string;
+  date: string | null;
+  kind: "planned" | "spent";
   created_at: string;
 }
 
@@ -68,8 +92,17 @@ export interface DashboardResponse {
   trip: TripRecord & { start_date?: string | null; end_date?: string | null };
   items: TripItemRecord[];
   bookings: BookingRecord[];
+  expenses?: ExpenseRecord[];
+  shortlist?: ShortlistRecord[];
   budget: BudgetSummary;
   events: TripEventRecord[];
+}
+
+export interface TripStateResponse extends DashboardResponse {
+  context: TripContext;
+  missing_required: string[];
+  conversation_id: string | null;
+  messages: MessageRecord[];
 }
 
 export interface ConversationRecord {
@@ -133,6 +166,17 @@ export function fetchDashboard(token: string, tripId: string): Promise<Dashboard
   return apiJson<DashboardResponse>(`/api/trips/${tripId}/dashboard`, token);
 }
 
+export function fetchTripState(token: string, tripId: string): Promise<TripStateResponse> {
+  return apiJson<TripStateResponse>(`/api/trips/${tripId}/state`, token);
+}
+
+export function renameTrip(token: string, tripId: string, title: string): Promise<TripRecord> {
+  return apiJson<TripRecord>(`/api/trips/${tripId}`, token, {
+    method: "PATCH",
+    body: JSON.stringify({ title }),
+  });
+}
+
 export async function openVoucher(token: string, bookingId: string): Promise<void> {
   const popup = window.open("", "_blank");
   if (popup) popup.opener = null;
@@ -174,6 +218,23 @@ export function fetchMessages(token: string, conversationId: string): Promise<Me
   return apiJson<MessageRecord[]>(`/api/chat/conversations/${conversationId}/messages`, token);
 }
 
+export interface UserPreferences {
+  budget_level?: string | null;
+  stay_type?: string | null;
+  pace?: string | null;
+}
+
+export function fetchPreferences(token: string): Promise<UserPreferences> {
+  return apiJson<UserPreferences>("/api/profile/preferences", token);
+}
+
+export function patchPreferences(token: string, patch: UserPreferences): Promise<UserPreferences> {
+  return apiJson<UserPreferences>("/api/profile/preferences", token, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
 export function approveAction(
   token: string,
   actionId: string,
@@ -187,4 +248,118 @@ export function approveAction(
 
 export function rejectAction(token: string, actionId: string): Promise<PendingActionRecord> {
   return apiJson(`/api/actions/${actionId}/reject`, token, { method: "POST" });
+}
+
+export function patchTripItem(
+  token: string,
+  tripId: string,
+  itemId: string,
+  patch: { day_index?: number; order_index?: number; start_time?: string | null; end_time?: string | null }
+): Promise<{ items: TripItemRecord[]; warnings: string[] }> {
+  return apiJson(`/api/trips/${tripId}/items/${itemId}`, token, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+export function deleteTripItem(
+  token: string,
+  tripId: string,
+  itemId: string
+): Promise<{ items: TripItemRecord[]; warnings: string[] }> {
+  return apiJson(`/api/trips/${tripId}/items/${itemId}`, token, { method: "DELETE" });
+}
+
+export function searchAddPlace(
+  token: string,
+  tripId: string,
+  query: string,
+  day_index = 0
+): Promise<{ item: TripItemRecord | null; items: TripItemRecord[]; warnings: string[] }> {
+  return apiJson(`/api/trips/${tripId}/items/search-add`, token, {
+    method: "POST",
+    body: JSON.stringify({ query, day_index }),
+  });
+}
+
+export function addShortlist(
+  token: string,
+  tripId: string,
+  kind: string,
+  snapshot: Record<string, unknown>
+): Promise<ShortlistRecord> {
+  return apiJson(`/api/trips/${tripId}/shortlist`, token, {
+    method: "POST",
+    body: JSON.stringify({ kind, snapshot }),
+  });
+}
+
+export function refreshShortlistItem(token: string, tripId: string, itemId: string): Promise<ShortlistRecord> {
+  return apiJson(`/api/trips/${tripId}/shortlist/${itemId}/refresh`, token, { method: "POST" });
+}
+
+export function deleteShortlistItem(token: string, tripId: string, itemId: string): Promise<{ deleted: boolean }> {
+  return apiJson(`/api/trips/${tripId}/shortlist/${itemId}`, token, { method: "DELETE" });
+}
+
+export function replanTrip(
+  token: string,
+  tripId: string,
+  reason = "Re-plan itinerary"
+): Promise<{ pending_action: PendingActionRecord }> {
+  return apiJson(`/api/trips/${tripId}/replan`, token, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export function addExpense(
+  token: string,
+  tripId: string,
+  payload: { category: ExpenseRecord["category"]; amount: number; currency?: string; note?: string; kind?: "planned" | "spent" }
+): Promise<ExpenseRecord> {
+  return apiJson(`/api/trips/${tripId}/expenses`, token, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function patchExpense(
+  token: string,
+  tripId: string,
+  expenseId: string,
+  patch: { category?: ExpenseRecord["category"]; amount?: number; note?: string; kind?: "planned" | "spent" }
+): Promise<ExpenseRecord> {
+  return apiJson(`/api/trips/${tripId}/expenses/${expenseId}`, token, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+export function recordExternalBooking(
+  token: string,
+  tripId: string,
+  payload: { provider: string; confirmation_number: string; title: string; price: number; currency?: string; dates?: string; provider_url?: string }
+): Promise<BookingRecord> {
+  return apiJson(`/api/trips/${tripId}/bookings/external`, token, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function openTripExport(token: string, tripId: string): Promise<void> {
+  const popup = window.open("", "_blank");
+  if (popup) popup.opener = null;
+  const res = await fetch(`${API_BASE}/api/trips/${tripId}/export`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    if (popup && !popup.closed) popup.close();
+    throw new Error(`Export failed (HTTP ${res.status})`);
+  }
+  const html = await res.text();
+  const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  if (popup && !popup.closed) popup.location.href = url;
+  else window.open(url, "_blank", "noopener");
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
 }

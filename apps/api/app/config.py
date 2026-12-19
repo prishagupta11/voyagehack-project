@@ -17,6 +17,13 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
     enable_dev_routes: bool = True
     demo_mode: bool = False
+    enabled_providers: str = ""
+    provider_timeout_seconds: float = 5.0
+    amadeus_client_id: str = ""
+    amadeus_client_secret: str = ""
+    amadeus_env: str = "test"
+    fx_rates_json: str = ""
+    fx_updated_at: str = ""
     maps_trip_cap: int = 30
     chat_rate_limit_per_min: int = 20
 

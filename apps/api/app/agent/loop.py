@@ -12,14 +12,21 @@ from supabase import Client
 from app.agent.approval import APPROVAL_TOOL_DECLARATIONS, CONSEQUENTIAL_TOOLS, propose_action
 from app.agent.demo_llm import DemoGeminiClient
 from app.agent.prompt import SYSTEM_PROMPT, build_turn_contents
+from app.agent.ui_blocks import build_ui_blocks
 from app.config import settings
+from app.context import (
+    TripContext,
+    compute_missing_required,
+    derive_trip_title,
+    merge_trip_context,
+)
 from app.logging_utils import log_tool_call, trip_id_var
 from app.models import Profile
 from app.reliability import gemini_breaker
 from app.repos.conversations import add_message, list_recent_messages
 from app.repos.profiles import get_profile, upsert_profile
 from app.repos.trip_items import list_trip_items
-from app.repos.trips import get_trip
+from app.repos.trips import get_trip, load_trip_context, save_trip_context
 from app.tools.registry import call_tool, export_gemini_declarations, get_default_provider
 from app.tools.travel_provider import TravelProvider
 
@@ -40,9 +47,86 @@ _SAVE_PREFS_DECL: dict[str, Any] = {
     },
 }
 
+_UPDATE_CONTEXT_DECL: dict[str, Any] = {
+    "name": "update_trip_context",
+    "description": (
+        "Update structured TripContext fields (origin, destination, open_to_suggestions, "
+        "start_date, end_date, duration_days, flexible_dates, travellers {adults, children}, "
+        "budget {amount, currency, level}, accommodation_pref, transport_pref, interests, pace, constraints). "
+        "Partial patches are merged; relative dates like 'tomorrow' are resolved."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "patch": {"type": "object"},
+            "source": {"type": "string", "enum": ["user", "inferred"]},
+        },
+        "required": ["patch"],
+    },
+}
+
+_GET_CONTEXT_DECL: dict[str, Any] = {
+    "name": "get_trip_context",
+    "description": "Read the current TripContext and missing required slots.",
+    "parameters": {"type": "object", "properties": {}},
+}
+
+_INLINE_TOOLS = frozenset({"save_preferences", "update_trip_context", "get_trip_context", "get_last_options"})
+
+_LAST_OPTIONS: dict[str, list[dict[str, Any]]] = {}
+
+_ORDINAL_MAP = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "fourth": 3, "4th": 3}
+
+_GET_LAST_OPTIONS_DECL: dict[str, Any] = {
+    "name": "get_last_options",
+    "description": "Read the last shown options list or resolve a reference like 'the second one', 'that hotel', or 'the cheaper flight'.",
+    "parameters": {
+        "type": "object",
+        "properties": {"reference": {"type": "string"}},
+    },
+}
+
+
+def resolve_option_reference(reference: str | None, options: list[dict[str, Any]]) -> dict[str, Any]:
+    """Resolve an ordinal or category reference against last_options, flagging ambiguity."""
+    if not options:
+        return {"options": [], "resolved": None, "ambiguous": False}
+    if not reference or not reference.strip():
+        return {"options": options, "resolved": None, "ambiguous": False}
+    low = reference.strip().lower()
+    if "last" in low:
+        return {"resolved": options[-1], "ambiguous": False}
+    for word, idx in _ORDINAL_MAP.items():
+        if word in low.split() or f"the {word}" in low:
+            if idx < len(options):
+                return {"resolved": options[idx], "ambiguous": False}
+            return {"resolved": None, "ambiguous": False, "error": "Option index out of range"}
+    for kind_word, kind_val in [("flight", "flights"), ("hotel", "hotels"), ("stay", "hotels"), ("bus", "buses"), ("train", "trains")]:
+        if kind_word in low:
+            matched = [o for o in options if kind_val in str(o.get("kind", "")).lower()]
+            if len(matched) == 1:
+                return {"resolved": matched[0], "ambiguous": False}
+            if len(matched) > 1:
+                if "cheaper" in low or "cheapest" in low:
+                    priced = sorted((o for o in matched if o.get("price") is not None), key=lambda o: float(o["price"]))
+                    if priced:
+                        return {"resolved": priced[0], "ambiguous": False}
+                return {"resolved": None, "ambiguous": True, "candidates": matched}
+    if "cheaper" in low or "cheapest" in low:
+        priced = sorted((o for o in options if o.get("price") is not None), key=lambda o: float(o["price"]))
+        if priced:
+            return {"resolved": priced[0], "ambiguous": False}
+    if len(options) == 1:
+        return {"resolved": options[0], "ambiguous": False}
+    return {"resolved": None, "ambiguous": True, "candidates": options}
+
 
 def _all_declarations() -> list[dict[str, Any]]:
-    return export_gemini_declarations() + APPROVAL_TOOL_DECLARATIONS + [_SAVE_PREFS_DECL]
+    return (
+        export_gemini_declarations()
+        + APPROVAL_TOOL_DECLARATIONS
+        + [_SAVE_PREFS_DECL, _UPDATE_CONTEXT_DECL, _GET_CONTEXT_DECL, _GET_LAST_OPTIONS_DECL]
+    )
 
 
 def _default_llm_client() -> Any:
@@ -112,6 +196,8 @@ def _tool_label(name: str, args: dict[str, Any]) -> str:
         "rebook": "Preparing rebooking proposal...",
         "apply_itinerary_change": "Preparing itinerary update...",
         "save_preferences": "Saving preferences...",
+        "update_trip_context": "Updating trip context...",
+        "get_trip_context": "Reading trip context...",
     }
     return labels.get(name, f"Running {name}...")
 
@@ -136,6 +222,7 @@ def run_agent_turn(
     llm_client: Any | None = None,
     provider: TravelProvider | None = None,
     tool_timeout: float = TOOL_TIMEOUT_SECONDS,
+    focus: dict[str, Any] | None = None,
 ) -> Iterator[dict[str, Any]]:
     """Run one Gemini function-calling turn and yield typed SSE event dicts."""
     prov = provider or get_default_provider()
@@ -143,18 +230,35 @@ def run_agent_turn(
     profile = get_profile(sb, user_id)
     prefs = profile.preferences if profile else {}
 
-    trip_state: dict[str, Any] | None = None
+    trip_ctx = TripContext()
+    items_summary: list[dict[str, Any]] = []
     if trip_id:
         trip = get_trip(sb, user_id, trip_id)
         if trip:
+            trip_ctx = load_trip_context(trip)
             items = list_trip_items(sb, user_id, trip_id) or []
-            trip_state = {
-                "trip": trip.model_dump(mode="json"),
-                "items": [i.model_dump(mode="json") for i in items],
-            }
+            items_summary = [
+                {"id": str(i.id), "type": i.type, "day_index": i.day_index, "status": i.status}
+                for i in items
+            ]
 
-    add_message(sb, conversation_id, "user", user_message)
-    contents: list[Any] = build_turn_contents(trip_state, prefs, recent, user_message)
+    user_msg = add_message(sb, conversation_id, "user", user_message)
+    if focus is not None:
+        try:
+            updated_ctx, ch = merge_trip_context(trip_ctx, {"focus": focus}, source="user")
+            if trip_id and ch:
+                save_trip_context(sb, user_id, trip_id, updated_ctx, ch, message_id=user_msg.id)
+            trip_ctx = updated_ctx
+        except Exception:
+            pass
+    contents: list[Any] = build_turn_contents(
+        trip_ctx.model_dump(mode="json"),
+        compute_missing_required(trip_ctx),
+        prefs,
+        recent,
+        user_message,
+        items_summary=items_summary,
+    )
     client = llm_client or _default_llm_client()
     tool_config = types.GenerateContentConfig(
         system_instruction=SYSTEM_PROMPT,
@@ -199,15 +303,56 @@ def run_agent_turn(
             try:
                 futures: dict[int, Any] = {}
                 for idx, (name, args) in enumerate(calls):
-                    if name not in CONSEQUENTIAL_TOOLS and name != "save_preferences" and name not in _CONTEXT_TOOLS:
+                    if name not in CONSEQUENTIAL_TOOLS and name not in _INLINE_TOOLS and name not in _CONTEXT_TOOLS:
                         futures[idx] = pool.submit(call_tool, name, args)
 
                 for idx, (name, args) in enumerate(calls):
                     t0 = time.monotonic()
                     ok = True
                     try:
-                        if name == "save_preferences":
-                            merged = {**prefs, **(args.get("preferences") or {})}
+                        if name == "get_last_options":
+                            opts = _LAST_OPTIONS.get(str(conversation_id), [])
+                            res: Any = resolve_option_reference(args.get("reference"), opts)
+                        elif name == "get_trip_context":
+                            res: Any = {
+                                "context": trip_ctx.model_dump(mode="json"),
+                                "missing_required": compute_missing_required(trip_ctx),
+                            }
+                        elif name == "update_trip_context":
+                            patch = args.get("patch") if isinstance(args.get("patch"), dict) else {}
+                            src = args.get("source") if args.get("source") in ("user", "inferred") else "user"
+                            updated_ctx, changes = merge_trip_context(trip_ctx, patch, source=src)
+                            updated_title = derive_trip_title(updated_ctx)
+                            if trip_id and changes:
+                                updated_trip = save_trip_context(
+                                    sb, user_id, trip_id, updated_ctx, changes, message_id=user_msg.id
+                                )
+                                if not updated_trip:
+                                    raise RuntimeError("Failed to persist trip context")
+                                updated_title = updated_trip.title
+                            trip_ctx = updated_ctx
+                            if changes:
+                                yield {
+                                    "type": "context_update",
+                                    "data": {
+                                        "trip_id": str(trip_id) if trip_id else None,
+                                        "context": trip_ctx.model_dump(mode="json"),
+                                        "title": updated_title,
+                                        "missing_required": compute_missing_required(trip_ctx),
+                                    },
+                                }
+                            res = {
+                                "context": trip_ctx.model_dump(mode="json"),
+                                "missing_required": compute_missing_required(trip_ctx),
+                                "changed": [c["field"] for c in changes],
+                            }
+                        elif name == "save_preferences":
+                            raw_prefs = args.get("preferences") or {}
+                            allowed_prefs = {
+                                k: v for k, v in raw_prefs.items()
+                                if k in ("budget_level", "stay_type", "pace") and v is not None
+                            }
+                            merged = {**prefs, **allowed_prefs}
                             updated_profile = (
                                 profile.model_copy(update={"preferences": merged})
                                 if profile
@@ -252,6 +397,12 @@ def run_agent_turn(
                     summary = _summarize_result(name, payload.get("data", payload))
                     recorded_calls.append({"name": name, "args": args, "summary": summary})
                     yield {"type": "tool_result", "data": {"name": name, "summary": summary}}
+                    blocks = build_ui_blocks(name, payload.get("data"))
+                    if blocks:
+                        for b in blocks:
+                            if b.get("type") == "options" and b.get("items"):
+                                _LAST_OPTIONS[str(conversation_id)] = list(b["items"])
+                        yield {"type": "ui_blocks", "data": {"blocks": blocks}}
                     results.append((name, args, payload))
             finally:
                 pool.shutdown(wait=False, cancel_futures=True)
@@ -278,4 +429,10 @@ def run_agent_turn(
         final_text,
         tool_calls=recorded_calls or None,
     )
-    yield {"type": "done", "data": {"conversation_id": str(conversation_id)}}
+    yield {
+        "type": "done",
+        "data": {
+            "conversation_id": str(conversation_id),
+            "trip_id": str(trip_id) if trip_id else None,
+        },
+    }
