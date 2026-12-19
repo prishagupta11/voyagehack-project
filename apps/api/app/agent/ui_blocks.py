@@ -36,11 +36,14 @@ def _normalize_option(item: dict[str, Any], kind_hint: str, idx: int, stale: boo
         currency = item.get("currency", "INR")
 
     is_live = bool(item.get("is_live", False))
+    is_test_data = bool(item.get("is_test_data", False))
+    offer_kind = str(item.get("kind") or "offer")
     booking_url = item.get("booking_url")
     availability = str(item.get("availability") or ("available" if item.get("available", True) else "sold_out"))
     return {
         "id": str(item.get("id") or item.get("place_id") or f"opt-{idx}"),
         "kind": item.get("vertical") or item.get("category") or kind_hint,
+        "offer_kind": offer_kind,
         "title": item.get("title") or item.get("name") or item.get("destination") or "Option",
         "subtitle": (
             details.get("area")
@@ -58,11 +61,12 @@ def _normalize_option(item: dict[str, Any], kind_hint: str, idx: int, stale: boo
         "rating": item.get("rating") if item.get("rating") is not None else details.get("rating"),
         "availability": availability,
         "is_live": is_live,
+        "is_test_data": is_test_data,
         "is_redirect": False,
         "stale": stale,
-        "source": "live" if is_live else str(item.get("source") or "simulated"),
+        "source": "test_data" if is_test_data else ("live" if is_live else str(item.get("source") or "simulated")),
         "updated_minutes_ago": _minutes_ago(item.get("fetched_at")),
-        "action_label": "Book" if is_live and booking_url else None,
+        "action_label": ("View on provider" if offer_kind == "listing" else "Book") if (is_live and booking_url) else None,
         "action_url": booking_url if is_live else None,
     }
 

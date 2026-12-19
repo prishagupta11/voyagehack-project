@@ -1,5 +1,6 @@
 import asyncio
 from datetime import datetime, timezone
+from decimal import Decimal
 import logging
 import re
 from typing import Any
@@ -7,6 +8,7 @@ from typing import Any
 from app.config import settings
 from app.providers.base import TravelSearchProvider
 from app.providers.cache import ProviderCache, normalize_cache_key, provider_cache
+from app.providers.currency import convert_to_inr
 from app.providers.models import Offer, ProviderError, SearchQuery, SearchResult, Vertical
 from app.providers.redirects import build_redirect_cards
 from app.providers.registry import get_enabled_providers
@@ -67,7 +69,13 @@ async def _call_one(
             payload.setdefault("provider", provider.name)
             payload.setdefault("vertical", vertical)
             payload["is_live"] = bool(provider.is_live and payload.get("is_live", True))
-            valid.append(Offer.model_validate(payload))
+            offer = Offer.model_validate(payload)
+            converted_price, fx_meta = convert_to_inr(offer.price)
+            if fx_meta:
+                offer = offer.model_copy(
+                    update={"price": converted_price, "details": {**offer.details, **fx_meta}}
+                )
+            valid.append(offer)
         except Exception:
             dropped += 1
     if dropped:
@@ -128,7 +136,7 @@ async def search_all(
             continue
         seen.add(sig)
         deduped.append(offer)
-    deduped.sort(key=lambda o: o.price.amount)
+    deduped.sort(key=lambda o: (0 if o.price else 1, o.price.amount if o.price else Decimal("0"), -(o.rating or 0.0)))
 
     redirects = build_redirect_cards(vertical, query) if not deduped else []
     result = SearchResult(

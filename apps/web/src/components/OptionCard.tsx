@@ -3,6 +3,7 @@ import { formatDurationMinutes, formatInr, formatRelativeMinutes } from "../lib/
 export interface OptionCardProps {
   id: string;
   kind: "flight" | "flights" | "hotel" | "hotels" | "buses" | "trains" | "transfer" | "activity" | "destination" | string;
+  offer_kind?: "offer" | "listing";
   title: string;
   subtitle?: string;
   price?: string | number | null;
@@ -13,9 +14,10 @@ export interface OptionCardProps {
   rating?: number | null;
   availability?: "available" | "limited" | "sold_out" | "unknown" | string;
   is_live?: boolean;
+  is_test_data?: boolean;
   is_redirect?: boolean;
   stale?: boolean;
-  source?: "live" | "simulated" | "google" | "external" | string;
+  source?: "live" | "simulated" | "test_data" | "google" | "external" | string;
   updated_minutes_ago?: number | null;
   action_label?: string | null;
   action_url?: string | null;
@@ -23,6 +25,7 @@ export interface OptionCardProps {
 
 export function OptionCard({
   kind,
+  offer_kind = "offer",
   title,
   subtitle,
   price,
@@ -33,6 +36,7 @@ export function OptionCard({
   rating,
   availability = "available",
   is_live = false,
+  is_test_data = false,
   is_redirect = false,
   stale = false,
   source = "simulated",
@@ -50,13 +54,26 @@ export function OptionCard({
       ? "bg-err-soft text-err"
       : "bg-subtle text-muted";
 
-  const isSimulated = !is_live && !is_redirect;
-  const sourceLabel = is_redirect ? "External" : isSimulated ? "Simulated" : source === "google" ? "Google" : "Live";
-  const sourceClass = isSimulated
-    ? "bg-warn-soft text-warn"
-    : "bg-accent-soft text-accent-ink";
+  const isSimulated = !is_live && !is_redirect && !is_test_data;
+  const sourceLabel = is_redirect
+    ? "External"
+    : is_test_data
+    ? "Test data"
+    : isSimulated
+    ? "Simulated"
+    : source === "google"
+    ? "Google"
+    : "Live";
+  const sourceClass =
+    isSimulated || is_test_data ? "bg-warn-soft text-warn" : "bg-accent-soft text-accent-ink";
 
-  const priceText = is_redirect ? "" : price != null ? formatInr(price, currency) : "Price varies";
+  const priceText = is_redirect
+    ? ""
+    : offer_kind === "listing" && price == null
+    ? "Price on provider"
+    : price != null
+    ? formatInr(price, currency)
+    : "Price varies";
   const durationText = formatDurationMinutes(duration_minutes);
   const stopsText =
     stops === null || stops === undefined ? "" : stops === 0 ? "Non-stop" : `${stops} stop${stops > 1 ? "s" : ""}`;
@@ -103,7 +120,7 @@ export function OptionCard({
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2">
         <span className="text-[11px] text-muted">{formatRelativeMinutes(updated_minutes_ago)}</span>
-        {!isSimulated && action_url && (
+        {!isSimulated && !is_test_data && action_url && (
           <a
             href={action_url}
             target="_blank"

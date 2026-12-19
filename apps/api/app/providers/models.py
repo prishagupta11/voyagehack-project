@@ -26,8 +26,9 @@ class Offer(BaseModel):
     id: str = Field(min_length=1)
     vertical: Vertical
     provider: str = Field(min_length=1)
+    kind: Literal["offer", "listing"] = "offer"
     title: str = ""
-    price: Price
+    price: Price | None = None
     depart_at: datetime | None = None
     arrive_at: datetime | None = None
     duration_minutes: int | None = Field(default=None, ge=0)
@@ -36,11 +37,14 @@ class Offer(BaseModel):
     availability: AvailabilityStatus = "unknown"
     fetched_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     is_live: bool = False
+    is_test_data: bool = False
     booking_url: str | None = None
     details: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
-    def check_times(self) -> "Offer":
+    def check_times_and_price(self) -> "Offer":
+        if self.kind == "offer" and self.price is None:
+            raise ValueError("price is required when kind='offer'")
         if self.depart_at and self.arrive_at and self.arrive_at < self.depart_at:
             raise ValueError("arrive_at cannot be before depart_at")
         return self

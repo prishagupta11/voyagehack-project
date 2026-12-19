@@ -70,6 +70,39 @@ describe("UI blocks and states", () => {
     expect(redirectHtml).toContain("Check price on Google Flights");
     expect(redirectHtml).not.toContain("₹");
     expect(redirectHtml).toContain('rel="noopener noreferrer"');
+
+    const listingHtml = renderToStaticMarkup(
+      <OptionCard
+        id="p1"
+        kind="hotels"
+        offer_kind="listing"
+        title="Taj Fort Aguada"
+        price={null}
+        rating={4.8}
+        is_live={true}
+        source="google"
+        action_label="View on provider"
+        action_url="https://tajhotels.com/goa"
+      />
+    );
+    expect(listingHtml).toContain("Price on provider");
+    expect(listingHtml).toContain("View on provider");
+
+    const testDataHtml = renderToStaticMarkup(
+      <OptionCard
+        id="am-1"
+        kind="flights"
+        title="AI 887 DEL -> BOM"
+        price="5420.00"
+        currency="INR"
+        is_live={false}
+        is_test_data={true}
+        source="test_data"
+      />
+    );
+    expect(testDataHtml).toContain("Test data");
+    expect(testDataHtml).not.toContain("Live");
+    expect(testDataHtml).not.toContain(">Book<");
   });
 
   it("renders OptionsResultList filter controls and unavailable state", () => {
