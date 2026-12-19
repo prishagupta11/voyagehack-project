@@ -1,4 +1,4 @@
-import type { ChatMessage, UiBlock } from "../hooks/useChatStream";
+import type { ChatMessage, FocusTarget, UiBlock } from "../hooks/useChatStream";
 import type { PendingActionRecord } from "../lib/api";
 import { formatInr } from "../lib/formatTripContext";
 import { OptionsResultList } from "./OptionsResultList";
@@ -15,11 +15,19 @@ interface MessageListProps {
   streaming: boolean;
   token: string | null;
   missingRequired?: string[];
+  focusedId?: string | null;
+  onFocusItem?: (target: FocusTarget) => void;
   onQuickReply: (text: string) => void;
   onProposalUpdated: (action: PendingActionRecord) => void;
 }
 
-function renderBlock(block: UiBlock, idx: number, onQuickReply: (text: string) => void) {
+function renderBlock(
+  block: UiBlock,
+  idx: number,
+  onQuickReply: (text: string) => void,
+  focusedId?: string | null,
+  onFocusItem?: (target: FocusTarget) => void
+) {
   if (block.type === "options") {
     return (
       <OptionsResultList
@@ -27,6 +35,8 @@ function renderBlock(block: UiBlock, idx: number, onQuickReply: (text: string) =
         title={block.title}
         items={block.items}
         providerErrors={block.provider_errors}
+        focusedId={focusedId}
+        onFocusItem={onFocusItem}
         onRefresh={() => onQuickReply("Refresh options with live prices (bypass cache).")}
       />
     );
@@ -89,6 +99,8 @@ export function MessageList({
   streaming,
   token,
   missingRequired = [],
+  focusedId,
+  onFocusItem,
   onQuickReply,
   onProposalUpdated,
 }: MessageListProps) {
@@ -178,7 +190,7 @@ export function MessageList({
                 <p className="text-xs text-muted">Thinking...</p>
               ) : null}
 
-              {msg.uiBlocks.map((b, bIdx) => renderBlock(b, bIdx, onQuickReply))}
+              {msg.uiBlocks.map((b, bIdx) => renderBlock(b, bIdx, onQuickReply, focusedId, onFocusItem))}
 
               {msg.proposals.map((action) => (
                 <ProposalCard

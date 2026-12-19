@@ -71,14 +71,61 @@ _GET_CONTEXT_DECL: dict[str, Any] = {
     "parameters": {"type": "object", "properties": {}},
 }
 
-_INLINE_TOOLS = frozenset({"save_preferences", "update_trip_context", "get_trip_context"})
+_INLINE_TOOLS = frozenset({"save_preferences", "update_trip_context", "get_trip_context", "get_last_options"})
+
+_LAST_OPTIONS: dict[str, list[dict[str, Any]]] = {}
+
+_ORDINAL_MAP = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "fourth": 3, "4th": 3}
+
+_GET_LAST_OPTIONS_DECL: dict[str, Any] = {
+    "name": "get_last_options",
+    "description": "Read the last shown options list or resolve a reference like 'the second one', 'that hotel', or 'the cheaper flight'.",
+    "parameters": {
+        "type": "object",
+        "properties": {"reference": {"type": "string"}},
+    },
+}
+
+
+def resolve_option_reference(reference: str | None, options: list[dict[str, Any]]) -> dict[str, Any]:
+    """Resolve an ordinal or category reference against last_options, flagging ambiguity."""
+    if not options:
+        return {"options": [], "resolved": None, "ambiguous": False}
+    if not reference or not reference.strip():
+        return {"options": options, "resolved": None, "ambiguous": False}
+    low = reference.strip().lower()
+    if "last" in low:
+        return {"resolved": options[-1], "ambiguous": False}
+    for word, idx in _ORDINAL_MAP.items():
+        if word in low.split() or f"the {word}" in low:
+            if idx < len(options):
+                return {"resolved": options[idx], "ambiguous": False}
+            return {"resolved": None, "ambiguous": False, "error": "Option index out of range"}
+    for kind_word, kind_val in [("flight", "flights"), ("hotel", "hotels"), ("stay", "hotels"), ("bus", "buses"), ("train", "trains")]:
+        if kind_word in low:
+            matched = [o for o in options if kind_val in str(o.get("kind", "")).lower()]
+            if len(matched) == 1:
+                return {"resolved": matched[0], "ambiguous": False}
+            if len(matched) > 1:
+                if "cheaper" in low or "cheapest" in low:
+                    priced = sorted((o for o in matched if o.get("price") is not None), key=lambda o: float(o["price"]))
+                    if priced:
+                        return {"resolved": priced[0], "ambiguous": False}
+                return {"resolved": None, "ambiguous": True, "candidates": matched}
+    if "cheaper" in low or "cheapest" in low:
+        priced = sorted((o for o in options if o.get("price") is not None), key=lambda o: float(o["price"]))
+        if priced:
+            return {"resolved": priced[0], "ambiguous": False}
+    if len(options) == 1:
+        return {"resolved": options[0], "ambiguous": False}
+    return {"resolved": None, "ambiguous": True, "candidates": options}
 
 
 def _all_declarations() -> list[dict[str, Any]]:
     return (
         export_gemini_declarations()
         + APPROVAL_TOOL_DECLARATIONS
-        + [_SAVE_PREFS_DECL, _UPDATE_CONTEXT_DECL, _GET_CONTEXT_DECL]
+        + [_SAVE_PREFS_DECL, _UPDATE_CONTEXT_DECL, _GET_CONTEXT_DECL, _GET_LAST_OPTIONS_DECL]
     )
 
 
@@ -175,6 +222,7 @@ def run_agent_turn(
     llm_client: Any | None = None,
     provider: TravelProvider | None = None,
     tool_timeout: float = TOOL_TIMEOUT_SECONDS,
+    focus: dict[str, Any] | None = None,
 ) -> Iterator[dict[str, Any]]:
     """Run one Gemini function-calling turn and yield typed SSE event dicts."""
     prov = provider or get_default_provider()
@@ -195,6 +243,14 @@ def run_agent_turn(
             ]
 
     user_msg = add_message(sb, conversation_id, "user", user_message)
+    if focus is not None:
+        try:
+            updated_ctx, ch = merge_trip_context(trip_ctx, {"focus": focus}, source="user")
+            if trip_id and ch:
+                save_trip_context(sb, user_id, trip_id, updated_ctx, ch, message_id=user_msg.id)
+            trip_ctx = updated_ctx
+        except Exception:
+            pass
     contents: list[Any] = build_turn_contents(
         trip_ctx.model_dump(mode="json"),
         compute_missing_required(trip_ctx),
@@ -254,7 +310,10 @@ def run_agent_turn(
                     t0 = time.monotonic()
                     ok = True
                     try:
-                        if name == "get_trip_context":
+                        if name == "get_last_options":
+                            opts = _LAST_OPTIONS.get(str(conversation_id), [])
+                            res: Any = resolve_option_reference(args.get("reference"), opts)
+                        elif name == "get_trip_context":
                             res: Any = {
                                 "context": trip_ctx.model_dump(mode="json"),
                                 "missing_required": compute_missing_required(trip_ctx),
@@ -288,7 +347,12 @@ def run_agent_turn(
                                 "changed": [c["field"] for c in changes],
                             }
                         elif name == "save_preferences":
-                            merged = {**prefs, **(args.get("preferences") or {})}
+                            raw_prefs = args.get("preferences") or {}
+                            allowed_prefs = {
+                                k: v for k, v in raw_prefs.items()
+                                if k in ("budget_level", "stay_type", "pace") and v is not None
+                            }
+                            merged = {**prefs, **allowed_prefs}
                             updated_profile = (
                                 profile.model_copy(update={"preferences": merged})
                                 if profile
@@ -335,6 +399,9 @@ def run_agent_turn(
                     yield {"type": "tool_result", "data": {"name": name, "summary": summary}}
                     blocks = build_ui_blocks(name, payload.get("data"))
                     if blocks:
+                        for b in blocks:
+                            if b.get("type") == "options" and b.get("items"):
+                                _LAST_OPTIONS[str(conversation_id)] = list(b["items"])
                         yield {"type": "ui_blocks", "data": {"blocks": blocks}}
                     results.append((name, args, payload))
             finally:

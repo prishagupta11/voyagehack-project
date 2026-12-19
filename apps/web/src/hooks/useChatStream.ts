@@ -31,6 +31,14 @@ export interface ChatMessage {
   suggestions: string[];
 }
 
+export interface FocusTarget {
+  type: "place" | "stop" | "option";
+  id: string;
+  title?: string;
+  lat?: number | null;
+  lng?: number | null;
+}
+
 export interface ChatState {
   messages: ChatMessage[];
   streaming: boolean;
@@ -264,7 +272,7 @@ export function useChatStream(token: string | null, tripId: string | null) {
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const sendMessage = useCallback(
-    async (text: string) => {
+    async (text: string, focus?: FocusTarget | null) => {
       const trimmed = text.trim();
       if (!trimmed || !token) return;
       abortRef.current?.abort();
@@ -283,6 +291,7 @@ export function useChatStream(token: string | null, tripId: string | null) {
             conversation_id: state.conversationId,
             trip_id: tripId,
             message: trimmed,
+            ...(focus ? { focus } : {}),
           }),
           signal: controller.signal,
         });

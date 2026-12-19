@@ -9,6 +9,7 @@ from app.routes.actions import router as actions_router
 from app.routes.bookings import router as bookings_router
 from app.routes.chat import router as chat_router
 from app.routes.dev import router as dev_router
+from app.routes.profile import router as profile_router
 from app.routes.trips import router as trips_router
 
 configure_logging()
@@ -39,6 +40,7 @@ app.include_router(bookings_router)
 app.include_router(chat_router)
 app.include_router(actions_router)
 app.include_router(dev_router)
+app.include_router(profile_router)
 
 
 @app.get("/health")

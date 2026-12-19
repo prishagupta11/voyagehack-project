@@ -196,6 +196,23 @@ export function fetchMessages(token: string, conversationId: string): Promise<Me
   return apiJson<MessageRecord[]>(`/api/chat/conversations/${conversationId}/messages`, token);
 }
 
+export interface UserPreferences {
+  budget_level?: string | null;
+  stay_type?: string | null;
+  pace?: string | null;
+}
+
+export function fetchPreferences(token: string): Promise<UserPreferences> {
+  return apiJson<UserPreferences>("/api/profile/preferences", token);
+}
+
+export function patchPreferences(token: string, patch: UserPreferences): Promise<UserPreferences> {
+  return apiJson<UserPreferences>("/api/profile/preferences", token, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
 export function approveAction(
   token: string,
   actionId: string,

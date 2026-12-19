@@ -2,21 +2,25 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { ConversationSidebar } from "./components/ConversationSidebar";
 import { DashboardTabs } from "./components/DashboardTabs";
 import { MessageList } from "./components/MessageList";
+import { PreferencesBar } from "./components/PreferencesBar";
 import { TripSwitcher } from "./components/TripSwitcher";
-import { useChatStream } from "./hooks/useChatStream";
+import { useChatStream, type FocusTarget } from "./hooks/useChatStream";
 import {
   API_BASE,
   createTrip,
   fetchConversations,
   fetchDashboard,
   fetchMessages,
+  fetchPreferences,
   fetchTrips,
   fetchTripState,
+  patchPreferences,
   renameTrip,
   type ConversationRecord,
   type DashboardResponse,
   type TripItemRecord,
   type TripRecord,
+  type UserPreferences,
 } from "./lib/api";
 import { ensureAnonSession } from "./lib/supabase";
 
@@ -69,6 +73,8 @@ export function App() {
   const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
   const [mobileTab, setMobileTab] = useState<"chat" | "trip">("chat");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [preferences, setPreferences] = useState<UserPreferences>({});
+  const [focusedTarget, setFocusedTarget] = useState<FocusTarget | null>(null);
   const [input, setInput] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dashSeqRef = useRef(0);
@@ -159,13 +165,15 @@ export function App() {
         }
         setToken(session.access_token);
         setSessionLabel(`Signed in (${session.user.id.slice(0, 6)})`);
-        const [tripList, convList] = await Promise.all([
+        const [tripList, convList, prefData] = await Promise.all([
           fetchTrips(session.access_token).catch(() => []),
           fetchConversations(session.access_token).catch(() => []),
+          fetchPreferences(session.access_token).catch(() => ({})),
         ]);
         if (!active) return;
         setTrips(tripList);
         setConversations(convList);
+        setPreferences(prefData);
         const urlTripId =
           typeof window !== "undefined" ? parseTripIdFromPath(window.location.pathname) : null;
         const targetId =
@@ -290,9 +298,17 @@ export function App() {
     e.preventDefault();
     if (!input.trim() || state.streaming || restoringTrip || !online || !token) return;
     const text = input;
+    const focusToSend = focusedTarget;
     setInput("");
-    void sendMessage(text);
+    setFocusedTarget(null);
+    void sendMessage(text, focusToSend);
     inputRef.current?.focus();
+  }
+
+  async function handleUpdatePreferences(patch: UserPreferences) {
+    if (!token) return;
+    const updated = await patchPreferences(token, patch).catch(() => null);
+    if (updated) setPreferences(updated);
   }
 
   const activeTrip = trips.find((t) => t.id === selectedTripId) || null;
@@ -313,6 +329,7 @@ export function App() {
         online={online}
         sessionLabel={sessionLabel}
       />
+      <PreferencesBar preferences={preferences} onUpdate={(p) => void handleUpdatePreferences(p)} />
 
       <div className="flex border-b border-hairline bg-panel md:hidden" role="tablist">
         <button
@@ -370,7 +387,9 @@ export function App() {
               streaming={state.streaming}
               token={token}
               missingRequired={state.missingRequired}
-              onQuickReply={(text) => void sendMessage(text)}
+              focusedId={focusedTarget?.id}
+              onFocusItem={setFocusedTarget}
+              onQuickReply={(text) => void sendMessage(text, focusedTarget)}
               onProposalUpdated={(action) => {
                 updateProposal(action);
                 refreshDashboard();
@@ -449,8 +468,21 @@ export function App() {
               activeDay={activeDay}
               onSelectDay={setActiveDay}
               selectedItemId={selectedItemId}
-              onSelectItem={(item: TripItemRecord | null) => setSelectedItemId(item?.id ?? null)}
-              onPromptAssistant={(prompt) => void sendMessage(prompt)}
+              onSelectItem={(item: TripItemRecord | null) => {
+                setSelectedItemId(item?.id ?? null);
+                setFocusedTarget(
+                  item
+                    ? {
+                        type: item.type === "place" ? "place" : "stop",
+                        id: item.id,
+                        title: String(item.details?.title || item.type),
+                        lat: item.lat,
+                        lng: item.lng,
+                      }
+                    : null
+                );
+              }}
+              onPromptAssistant={(prompt) => void sendMessage(prompt, focusedTarget)}
             />
           ) : activeTrip && dashboardLoading ? (
             <p className="text-xs text-muted">Loading trip dashboard...</p>

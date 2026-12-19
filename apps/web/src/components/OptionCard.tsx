@@ -21,6 +21,8 @@ export interface OptionCardProps {
   updated_minutes_ago?: number | null;
   action_label?: string | null;
   action_url?: string | null;
+  selected?: boolean;
+  onFocus?: () => void;
 }
 
 export function OptionCard({
@@ -43,6 +45,8 @@ export function OptionCard({
   updated_minutes_ago = 0,
   action_label,
   action_url,
+  selected = false,
+  onFocus,
 }: OptionCardProps) {
   const availLow = availability.toLowerCase();
   const availClass =
@@ -79,7 +83,12 @@ export function OptionCard({
     stops === null || stops === undefined ? "" : stops === 0 ? "Non-stop" : `${stops} stop${stops > 1 ? "s" : ""}`;
 
   return (
-    <article className="min-w-0 rounded-card border border-hairline bg-panel p-3 text-xs shadow-sm">
+    <article
+      onClick={onFocus}
+      className={`min-w-0 rounded-card border bg-panel p-3 text-xs shadow-sm ${
+        selected ? "border-accent bg-accent-soft" : "border-hairline"
+      } ${onFocus ? "cursor-pointer hover:border-accent" : ""}`}
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">

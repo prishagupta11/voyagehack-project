@@ -42,6 +42,8 @@ class TripContext(BaseModel):
     interests: list[str] = Field(default_factory=list)
     pace: PaceLevel | None = None
     constraints: list[str] = Field(default_factory=list)
+    focus: dict[str, Any] | None = None
+    last_search: dict[str, Any] | None = None
     sources: dict[str, ContextSource] = Field(default_factory=dict)
     version: int = Field(default=0, ge=0)
 

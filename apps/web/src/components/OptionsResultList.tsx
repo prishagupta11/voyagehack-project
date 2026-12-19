@@ -1,14 +1,24 @@
 import { useMemo, useState } from "react";
+import type { FocusTarget } from "../hooks/useChatStream";
 import { OptionCard, type OptionCardProps } from "./OptionCard";
 
 interface OptionsResultListProps {
   title?: string;
   items: OptionCardProps[];
   providerErrors?: Array<{ provider: string; message: string }>;
+  focusedId?: string | null;
+  onFocusItem?: (target: FocusTarget) => void;
   onRefresh?: () => void;
 }
 
-export function OptionsResultList({ title, items, providerErrors = [], onRefresh }: OptionsResultListProps) {
+export function OptionsResultList({
+  title,
+  items,
+  providerErrors = [],
+  focusedId,
+  onFocusItem,
+  onRefresh,
+}: OptionsResultListProps) {
   const [sortBy, setSortBy] = useState<"price" | "duration">("price");
   const [maxStops, setMaxStops] = useState<"all" | "0" | "1">("all");
   const [maxPrice, setMaxPrice] = useState<string>("");
@@ -110,7 +120,18 @@ export function OptionsResultList({ title, items, providerErrors = [], onRefresh
               No options match the current filters.
             </div>
           ) : (
-            filtered.map((item) => <OptionCard key={item.id} {...item} />)
+            filtered.map((item) => (
+              <OptionCard
+                key={item.id}
+                {...item}
+                selected={focusedId === item.id}
+                onFocus={
+                  onFocusItem
+                    ? () => onFocusItem({ type: "option", id: item.id, title: item.title })
+                    : undefined
+                }
+              />
+            ))
           )}
         </div>
       </div>

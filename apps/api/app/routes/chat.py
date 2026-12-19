@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from supabase import Client
+from typing import Any
 
 from app.agent.loop import run_agent_turn
 from app.auth import get_current_user_id
@@ -30,6 +31,7 @@ class ChatRequest(BaseModel):
     conversation_id: UUID | None = None
     trip_id: UUID | None = None
     message: str = Field(min_length=1, max_length=4000)
+    focus: dict[str, Any] | None = None
 
 
 def _format_sse(event_type: str, data: dict) -> str:
@@ -80,7 +82,7 @@ def chat_stream(
     def event_stream() -> Iterator[str]:
         sent_done = False
         try:
-            for ev in run_agent_turn(sb, user_id, conv.id, trip_id, body.message):
+            for ev in run_agent_turn(sb, user_id, conv.id, trip_id, body.message, focus=body.focus):
                 if ev["type"] == "done":
                     sent_done = True
                 yield _format_sse(ev["type"], ev["data"])
