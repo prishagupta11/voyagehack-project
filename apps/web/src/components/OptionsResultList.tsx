@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { FocusTarget } from "../hooks/useChatStream";
-import { OptionCard, type OptionCardProps } from "./OptionCard";
+import { OptionCard, type ExternalBookingDraft, type OptionCardProps } from "./OptionCard";
 
 interface OptionsResultListProps {
   title?: string;
@@ -8,6 +8,8 @@ interface OptionsResultListProps {
   providerErrors?: Array<{ provider: string; message: string }>;
   focusedId?: string | null;
   onFocusItem?: (target: FocusTarget) => void;
+  onSaveOption?: (item: OptionCardProps) => void;
+  onRecordBooking?: (draft: ExternalBookingDraft) => void;
   onRefresh?: () => void;
 }
 
@@ -17,6 +19,8 @@ export function OptionsResultList({
   providerErrors = [],
   focusedId,
   onFocusItem,
+  onSaveOption,
+  onRecordBooking,
   onRefresh,
 }: OptionsResultListProps) {
   const [sortBy, setSortBy] = useState<"price" | "duration">("price");
@@ -130,6 +134,8 @@ export function OptionsResultList({
                     ? () => onFocusItem({ type: "option", id: item.id, title: item.title })
                     : undefined
                 }
+                onSave={onSaveOption ? () => onSaveOption(item) : undefined}
+                onRecordBooking={onRecordBooking}
               />
             ))
           )}

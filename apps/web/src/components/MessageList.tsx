@@ -1,6 +1,7 @@
 import type { ChatMessage, FocusTarget, UiBlock } from "../hooks/useChatStream";
 import type { PendingActionRecord } from "../lib/api";
 import { formatInr } from "../lib/formatTripContext";
+import type { ExternalBookingDraft, OptionCardProps } from "./OptionCard";
 import { OptionsResultList } from "./OptionsResultList";
 import { ProposalCard } from "./ProposalCard";
 
@@ -17,6 +18,8 @@ interface MessageListProps {
   missingRequired?: string[];
   focusedId?: string | null;
   onFocusItem?: (target: FocusTarget) => void;
+  onSaveOption?: (item: OptionCardProps) => void;
+  onRecordBooking?: (draft: ExternalBookingDraft) => void;
   onQuickReply: (text: string) => void;
   onProposalUpdated: (action: PendingActionRecord) => void;
 }
@@ -26,7 +29,9 @@ function renderBlock(
   idx: number,
   onQuickReply: (text: string) => void,
   focusedId?: string | null,
-  onFocusItem?: (target: FocusTarget) => void
+  onFocusItem?: (target: FocusTarget) => void,
+  onSaveOption?: (item: OptionCardProps) => void,
+  onRecordBooking?: (draft: ExternalBookingDraft) => void
 ) {
   if (block.type === "options") {
     return (
@@ -37,6 +42,8 @@ function renderBlock(
         providerErrors={block.provider_errors}
         focusedId={focusedId}
         onFocusItem={onFocusItem}
+        onSaveOption={onSaveOption}
+        onRecordBooking={onRecordBooking}
         onRefresh={() => onQuickReply("Refresh options with live prices (bypass cache).")}
       />
     );
@@ -101,6 +108,8 @@ export function MessageList({
   missingRequired = [],
   focusedId,
   onFocusItem,
+  onSaveOption,
+  onRecordBooking,
   onQuickReply,
   onProposalUpdated,
 }: MessageListProps) {
@@ -190,7 +199,9 @@ export function MessageList({
                 <p className="text-xs text-muted">Thinking...</p>
               ) : null}
 
-              {msg.uiBlocks.map((b, bIdx) => renderBlock(b, bIdx, onQuickReply, focusedId, onFocusItem))}
+              {msg.uiBlocks.map((b, bIdx) =>
+                renderBlock(b, bIdx, onQuickReply, focusedId, onFocusItem, onSaveOption, onRecordBooking)
+              )}
 
               {msg.proposals.map((action) => (
                 <ProposalCard

@@ -12,6 +12,8 @@ from app.db import get_supabase
 from app.models import Trip, TripCreate, TripItem, TripItemCreate, TripWithItems
 from app.repos.bookings import list_bookings
 from app.repos.conversations import list_conversations, list_messages
+from app.repos.expenses import list_expenses
+from app.repos.shortlist import list_shortlist
 from app.repos.trip_events import list_trip_events
 from app.repos.trip_items import create_trip_item, list_trip_items
 from app.repos.trips import (
@@ -86,10 +88,22 @@ def post_item(
     return item
 
 
+def _to_expense_cat(raw: str) -> str:
+    return {
+        "flight": "transport",
+        "transfer": "transport",
+        "hotel": "stay",
+        "activity": "activity",
+        "place": "activity",
+    }.get(raw, "other")
+
+
 def _build_dashboard(sb: Client, user_id: UUID, trip: Trip) -> dict[str, Any]:
     items = list_trip_items(sb, user_id, trip.id) or []
     bookings = list_bookings(sb, user_id, trip.id) or []
     events = list_trip_events(sb, user_id, trip.id) or []
+    expenses = list_expenses(sb, user_id, trip.id) or []
+    shortlist = list_shortlist(sb, user_id, trip.id) or []
 
     planned = Decimal("0.00")
     by_category: dict[str, Decimal] = {}
@@ -97,9 +111,22 @@ def _build_dashboard(sb: Client, user_id: UUID, trip: Trip) -> dict[str, Any]:
         if item.status == "cancelled" or item.cost is None:
             continue
         planned += item.cost
-        by_category[item.type] = by_category.get(item.type, Decimal("0.00")) + item.cost
 
-    booked = sum((b.price for b in bookings if b.status != "cancelled"), Decimal("0.00"))
+    booked = Decimal("0.00")
+    for b in bookings:
+        if b.status == "cancelled":
+            continue
+        booked += b.price
+        cat = _to_expense_cat(str(b.voucher.get("category") or "other"))
+        by_category[cat] = by_category.get(cat, Decimal("0.00")) + b.price
+
+    for exp in expenses:
+        if exp.kind == "planned":
+            planned += exp.amount
+        else:
+            booked += exp.amount
+            by_category[exp.category] = by_category.get(exp.category, Decimal("0.00")) + exp.amount
+
     budget_total = trip.budget_total
     remaining = (budget_total - booked) if budget_total is not None else None
     over_budget = bool(budget_total is not None and booked > budget_total)
@@ -108,6 +135,8 @@ def _build_dashboard(sb: Client, user_id: UUID, trip: Trip) -> dict[str, Any]:
         "trip": trip.model_dump(mode="json"),
         "items": [i.model_dump(mode="json") for i in items],
         "bookings": [b.model_dump(mode="json") for b in bookings],
+        "expenses": [e.model_dump(mode="json") for e in expenses],
+        "shortlist": [s.model_dump(mode="json") for s in shortlist],
         "budget": {
             "budget_total": str(budget_total) if budget_total is not None else None,
             "planned": str(planned.quantize(Decimal("0.01"))),

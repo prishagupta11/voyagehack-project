@@ -1,4 +1,14 @@
+import { useState, type FormEvent } from "react";
 import { formatDurationMinutes, formatInr, formatRelativeMinutes } from "../lib/formatTripContext";
+
+export interface ExternalBookingDraft {
+  provider: string;
+  confirmation_number: string;
+  title: string;
+  price: number;
+  dates: string;
+  provider_url?: string;
+}
 
 export interface OptionCardProps {
   id: string;
@@ -23,6 +33,8 @@ export interface OptionCardProps {
   action_url?: string | null;
   selected?: boolean;
   onFocus?: () => void;
+  onSave?: () => void;
+  onRecordBooking?: (draft: ExternalBookingDraft) => void;
 }
 
 export function OptionCard({
@@ -47,7 +59,30 @@ export function OptionCard({
   action_url,
   selected = false,
   onFocus,
+  onSave,
+  onRecordBooking,
 }: OptionCardProps) {
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const [bkProvider, setBkProvider] = useState(subtitle?.replace("External search · ", "") || "");
+  const [bkRef, setBkRef] = useState("");
+  const [bkPrice, setBkPrice] = useState(price != null ? String(price) : "");
+  const [bkDates, setBkDates] = useState("");
+  const [saved, setSaved] = useState(false);
+
+  function submitBooking(e: FormEvent) {
+    e.preventDefault();
+    if (!onRecordBooking || !bkProvider.trim() || !bkRef.trim()) return;
+    onRecordBooking({
+      provider: bkProvider.trim(),
+      confirmation_number: bkRef.trim(),
+      title,
+      price: Number(bkPrice) || 0,
+      dates: bkDates.trim(),
+      provider_url: action_url || undefined,
+    });
+    setBookingOpen(false);
+    setBkRef("");
+  }
   const availLow = availability.toLowerCase();
   const availClass =
     availLow === "available"
@@ -129,17 +164,94 @@ export function OptionCard({
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2">
         <span className="text-[11px] text-muted">{formatRelativeMinutes(updated_minutes_ago)}</span>
-        {!isSimulated && !is_test_data && action_url && (
-          <a
-            href={action_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-input bg-accent px-3 py-1.5 font-medium text-on-accent hover:opacity-90"
-          >
-            {action_label || (is_redirect ? title : "Book")}
-          </a>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onSave && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSave();
+                setSaved(true);
+              }}
+              className="rounded-input border border-border bg-surface px-2.5 py-1 font-medium text-ink hover:bg-subtle"
+            >
+              {saved ? "Saved" : "Save"}
+            </button>
+          )}
+          {is_redirect && onRecordBooking && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setBookingOpen((v) => !v);
+              }}
+              className="rounded-input border border-accent bg-panel px-2.5 py-1 font-medium text-accent hover:bg-accent-soft"
+            >
+              I booked this
+            </button>
+          )}
+          {!isSimulated && !is_test_data && action_url && (
+            <a
+              href={action_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="rounded-input bg-accent px-3 py-1.5 font-medium text-on-accent hover:opacity-90"
+            >
+              {action_label || (is_redirect ? title : "Book")}
+            </a>
+          )}
+        </div>
       </div>
+
+      {bookingOpen && (
+        <form
+          onSubmit={submitBooking}
+          onClick={(e) => e.stopPropagation()}
+          className="mt-2 grid grid-cols-2 gap-1.5 rounded-input border border-hairline bg-surface p-2"
+        >
+          <input
+            required
+            placeholder="Provider"
+            value={bkProvider}
+            onChange={(e) => setBkProvider(e.target.value)}
+            className="rounded-input border border-border bg-panel px-2 py-1 text-ink"
+          />
+          <input
+            required
+            placeholder="Confirmation #"
+            value={bkRef}
+            onChange={(e) => setBkRef(e.target.value)}
+            className="rounded-input border border-border bg-panel px-2 py-1 text-ink"
+          />
+          <input
+            type="number"
+            min={0}
+            placeholder="Price (INR)"
+            value={bkPrice}
+            onChange={(e) => setBkPrice(e.target.value)}
+            className="rounded-input border border-border bg-panel px-2 py-1 text-ink"
+          />
+          <input
+            placeholder="Dates (e.g. Dec 20–24)"
+            value={bkDates}
+            onChange={(e) => setBkDates(e.target.value)}
+            className="rounded-input border border-border bg-panel px-2 py-1 text-ink"
+          />
+          <div className="col-span-2 flex justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => setBookingOpen(false)}
+              className="rounded-input border border-border px-2 py-1 text-muted"
+            >
+              Cancel
+            </button>
+            <button type="submit" className="rounded-input bg-accent px-2.5 py-1 text-on-accent">
+              Save booking
+            </button>
+          </div>
+        </form>
+      )}
     </article>
   );
 }

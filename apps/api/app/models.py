@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date as DateType, datetime
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
@@ -9,8 +9,10 @@ TripStatus = Literal["draft", "planned", "booked", "completed", "cancelled"]
 TripItemType = Literal["flight", "hotel", "transfer", "activity", "place"]
 ItemSource = Literal["google", "simulated"]
 TripItemStatus = Literal["proposed", "confirmed", "cancelled"]
-BookingStatus = Literal["confirmed", "cancelled", "modified"]
+BookingStatus = Literal["confirmed", "cancelled", "modified", "confirmed_by_user"]
 PendingActionStatus = Literal["pending", "approved", "rejected", "expired", "failed"]
+ExpenseCategory = Literal["transport", "stay", "food", "activity", "other"]
+ExpenseKind = Literal["planned", "spent"]
 
 
 class Profile(BaseModel):
@@ -38,8 +40,8 @@ class Message(BaseModel):
 class TripCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     destination: str = Field(min_length=1, max_length=200)
-    start_date: date | None = None
-    end_date: date | None = None
+    start_date: DateType | None = None
+    end_date: DateType | None = None
     travellers: int = Field(default=1, gt=0)
     budget_total: Decimal | None = None
     currency: str = Field(default="USD", min_length=3, max_length=3)
@@ -108,4 +110,30 @@ class TripEvent(BaseModel):
     trip_id: UUID
     kind: str
     detail: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+
+
+class ShortlistCreate(BaseModel):
+    kind: str = Field(min_length=1, max_length=40)
+    snapshot: dict[str, Any] = Field(default_factory=dict)
+
+
+class ShortlistItem(ShortlistCreate):
+    id: UUID
+    trip_id: UUID
+    created_at: datetime
+
+
+class ExpenseCreate(BaseModel):
+    category: ExpenseCategory
+    amount: Decimal = Field(ge=0)
+    currency: str = Field(default="INR", min_length=3, max_length=3)
+    note: str = Field(default="", max_length=300)
+    date: DateType | None = None
+    kind: ExpenseKind = "spent"
+
+
+class Expense(ExpenseCreate):
+    id: UUID
+    trip_id: UUID
     created_at: datetime

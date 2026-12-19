@@ -7,7 +7,11 @@ import { TripSwitcher } from "./components/TripSwitcher";
 import { useChatStream, type FocusTarget } from "./hooks/useChatStream";
 import {
   API_BASE,
+  addExpense,
+  addShortlist,
   createTrip,
+  deleteShortlistItem,
+  deleteTripItem,
   fetchConversations,
   fetchDashboard,
   fetchMessages,
@@ -15,7 +19,12 @@ import {
   fetchTrips,
   fetchTripState,
   patchPreferences,
+  patchTripItem,
+  recordExternalBooking,
+  refreshShortlistItem,
   renameTrip,
+  replanTrip,
+  searchAddPlace,
   type ConversationRecord,
   type DashboardResponse,
   type TripItemRecord,
@@ -75,6 +84,7 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [preferences, setPreferences] = useState<UserPreferences>({});
   const [focusedTarget, setFocusedTarget] = useState<FocusTarget | null>(null);
+  const [itineraryWarnings, setItineraryWarnings] = useState<string[]>([]);
   const [input, setInput] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const dashSeqRef = useRef(0);
@@ -389,6 +399,17 @@ export function App() {
               missingRequired={state.missingRequired}
               focusedId={focusedTarget?.id}
               onFocusItem={setFocusedTarget}
+              onSaveOption={(opt) => {
+                if (!token || !selectedTripId) return;
+                void addShortlist(token, selectedTripId, opt.kind, {
+                  ...opt,
+                  fetched_at: new Date().toISOString(),
+                }).then(() => refreshDashboard());
+              }}
+              onRecordBooking={(draft) => {
+                if (!token || !selectedTripId) return;
+                void recordExternalBooking(token, selectedTripId, draft).then(() => refreshDashboard());
+              }}
               onQuickReply={(text) => void sendMessage(text, focusedTarget)}
               onProposalUpdated={(action) => {
                 updateProposal(action);
@@ -468,6 +489,53 @@ export function App() {
               activeDay={activeDay}
               onSelectDay={setActiveDay}
               selectedItemId={selectedItemId}
+              itineraryWarnings={itineraryWarnings}
+              onMoveItem={(itemId, dayIndex, orderIndex) => {
+                if (!token || !selectedTripId) return;
+                void patchTripItem(token, selectedTripId, itemId, { day_index: dayIndex, order_index: orderIndex }).then(
+                  (r) => {
+                    setItineraryWarnings(r.warnings);
+                    refreshDashboard();
+                  }
+                );
+              }}
+              onRemoveItem={(itemId) => {
+                if (!token || !selectedTripId) return;
+                void deleteTripItem(token, selectedTripId, itemId).then((r) => {
+                  setItineraryWarnings(r.warnings);
+                  refreshDashboard();
+                });
+              }}
+              onUpdateTimes={(itemId, start_time, end_time) => {
+                if (!token || !selectedTripId) return;
+                void patchTripItem(token, selectedTripId, itemId, { start_time, end_time }).then((r) => {
+                  setItineraryWarnings(r.warnings);
+                  refreshDashboard();
+                });
+              }}
+              onSearchAddPlace={(query, dayIndex) => {
+                if (!token || !selectedTripId) return;
+                void searchAddPlace(token, selectedTripId, query, dayIndex).then((r) => {
+                  setItineraryWarnings(r.warnings);
+                  refreshDashboard();
+                });
+              }}
+              onRefreshShortlist={(id) => {
+                if (!token || !selectedTripId) return;
+                void refreshShortlistItem(token, selectedTripId, id).then(() => refreshDashboard());
+              }}
+              onRemoveShortlist={(id) => {
+                if (!token || !selectedTripId) return;
+                void deleteShortlistItem(token, selectedTripId, id).then(() => refreshDashboard());
+              }}
+              onReplan={() => {
+                if (!token || !selectedTripId) return;
+                void replanTrip(token, selectedTripId).then(() => void sendMessage("Please review the re-plan proposal."));
+              }}
+              onAddExpense={(payload) => {
+                if (!token || !selectedTripId) return;
+                void addExpense(token, selectedTripId, payload).then(() => refreshDashboard());
+              }}
               onSelectItem={(item: TripItemRecord | null) => {
                 setSelectedItemId(item?.id ?? null);
                 setFocusedTarget(

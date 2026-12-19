@@ -10,6 +10,7 @@ from app.routes.bookings import router as bookings_router
 from app.routes.chat import router as chat_router
 from app.routes.dev import router as dev_router
 from app.routes.profile import router as profile_router
+from app.routes.trip_manage import router as trip_manage_router
 from app.routes.trips import router as trips_router
 
 configure_logging()
@@ -36,6 +37,7 @@ app.add_middleware(
 )
 
 app.include_router(trips_router)
+app.include_router(trip_manage_router)
 app.include_router(bookings_router)
 app.include_router(chat_router)
 app.include_router(actions_router)
