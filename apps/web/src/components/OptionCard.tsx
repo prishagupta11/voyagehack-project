@@ -2,7 +2,7 @@ import { formatDurationMinutes, formatInr, formatRelativeMinutes } from "../lib/
 
 export interface OptionCardProps {
   id: string;
-  kind: "flight" | "hotel" | "transfer" | "activity" | "destination" | string;
+  kind: "flight" | "flights" | "hotel" | "hotels" | "buses" | "trains" | "transfer" | "activity" | "destination" | string;
   title: string;
   subtitle?: string;
   price?: string | number | null;
@@ -11,10 +11,13 @@ export interface OptionCardProps {
   duration_minutes?: number | null;
   stops?: number | null;
   rating?: number | null;
-  availability?: string;
-  source?: "simulated" | "google" | string;
+  availability?: "available" | "limited" | "sold_out" | "unknown" | string;
+  is_live?: boolean;
+  is_redirect?: boolean;
+  stale?: boolean;
+  source?: "live" | "simulated" | "google" | "external" | string;
   updated_minutes_ago?: number | null;
-  action_label?: string;
+  action_label?: string | null;
   action_url?: string | null;
 }
 
@@ -28,14 +31,32 @@ export function OptionCard({
   duration_minutes,
   stops,
   rating,
-  availability = "Available",
+  availability = "available",
+  is_live = false,
+  is_redirect = false,
+  stale = false,
   source = "simulated",
   updated_minutes_ago = 0,
-  action_label = "Select (Phase 12)",
+  action_label,
   action_url,
 }: OptionCardProps) {
-  const isAvailable = availability.toLowerCase() !== "unavailable";
-  const priceText = price != null ? formatInr(price, currency) : "Price varies";
+  const availLow = availability.toLowerCase();
+  const availClass =
+    availLow === "available"
+      ? "bg-ok-soft text-ok"
+      : availLow === "limited"
+      ? "bg-warn-soft text-warn"
+      : availLow === "sold_out" || availLow === "unavailable"
+      ? "bg-err-soft text-err"
+      : "bg-subtle text-muted";
+
+  const isSimulated = !is_live && !is_redirect;
+  const sourceLabel = is_redirect ? "External" : isSimulated ? "Simulated" : source === "google" ? "Google" : "Live";
+  const sourceClass = isSimulated
+    ? "bg-warn-soft text-warn"
+    : "bg-accent-soft text-accent-ink";
+
+  const priceText = is_redirect ? "" : price != null ? formatInr(price, currency) : "Price varies";
   const durationText = formatDurationMinutes(duration_minutes);
   const stopsText =
     stops === null || stops === undefined ? "" : stops === 0 ? "Non-stop" : `${stops} stop${stops > 1 ? "s" : ""}`;
@@ -48,27 +69,26 @@ export function OptionCard({
             <span className="rounded-pill bg-subtle px-2 py-0.5 text-[11px] font-medium capitalize text-muted">
               {kind}
             </span>
-            <span
-              className={`rounded-pill px-2 py-0.5 text-[11px] font-medium ${
-                isAvailable ? "bg-ok-soft text-ok" : "bg-err-soft text-err"
-              }`}
-            >
-              {availability}
+            {!is_redirect && (
+              <span className={`rounded-pill px-2 py-0.5 text-[11px] font-medium capitalize ${availClass}`}>
+                {availability.replace("_", " ")}
+              </span>
+            )}
+            <span className={`rounded-pill px-2 py-0.5 text-[11px] font-medium ${sourceClass}`}>
+              {sourceLabel}
             </span>
-            <span
-              className={`rounded-pill px-2 py-0.5 text-[11px] font-medium ${
-                source === "simulated" ? "bg-warn-soft text-warn" : "bg-accent-soft text-accent-ink"
-              }`}
-            >
-              {source === "simulated" ? "Simulated" : "Google"}
-            </span>
+            {stale && (
+              <span className="rounded-pill bg-warn-soft px-2 py-0.5 text-[11px] font-medium text-warn">
+                Stale
+              </span>
+            )}
           </div>
           <h4 className="mt-1.5 break-words text-sm font-semibold text-ink">{title}</h4>
           {subtitle && <p className="mt-0.5 break-words text-muted">{subtitle}</p>}
         </div>
 
         <div className="text-right">
-          <p className="text-sm font-bold text-ink">{priceText}</p>
+          {priceText && <p className="text-sm font-bold text-ink">{priceText}</p>}
           {rating != null && <p className="mt-0.5 text-muted">★ {rating.toFixed(1)}</p>}
         </div>
       </div>
@@ -83,24 +103,15 @@ export function OptionCard({
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2">
         <span className="text-[11px] text-muted">{formatRelativeMinutes(updated_minutes_ago)}</span>
-        {action_url ? (
+        {!isSimulated && action_url && (
           <a
             href={action_url}
             target="_blank"
             rel="noopener noreferrer"
             className="rounded-input bg-accent px-3 py-1.5 font-medium text-on-accent hover:opacity-90"
           >
-            {action_label}
+            {action_label || (is_redirect ? title : "Book")}
           </a>
-        ) : (
-          <button
-            type="button"
-            disabled
-            title="External booking links arrive in Phase 12"
-            className="cursor-not-allowed rounded-input border border-border bg-subtle px-3 py-1.5 font-medium text-muted"
-          >
-            {action_label}
-          </button>
         )}
       </div>
     </article>

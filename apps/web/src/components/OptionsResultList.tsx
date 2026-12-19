@@ -4,9 +4,11 @@ import { OptionCard, type OptionCardProps } from "./OptionCard";
 interface OptionsResultListProps {
   title?: string;
   items: OptionCardProps[];
+  providerErrors?: Array<{ provider: string; message: string }>;
+  onRefresh?: () => void;
 }
 
-export function OptionsResultList({ title, items }: OptionsResultListProps) {
+export function OptionsResultList({ title, items, providerErrors = [], onRefresh }: OptionsResultListProps) {
   const [sortBy, setSortBy] = useState<"price" | "duration">("price");
   const [maxStops, setMaxStops] = useState<"all" | "0" | "1">("all");
   const [maxPrice, setMaxPrice] = useState<string>("");
@@ -38,7 +40,23 @@ export function OptionsResultList({ title, items }: OptionsResultListProps) {
 
   return (
     <div className="mt-2 space-y-2">
-      {title && <p className="text-xs font-semibold text-ink">{title}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {title && <p className="text-xs font-semibold text-ink">{title}</p>}
+        {onRefresh && (
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="rounded-input border border-border bg-surface px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-subtle"
+          >
+            Refresh
+          </button>
+        )}
+      </div>
+      {providerErrors.length > 0 && (
+        <div className="rounded-input border border-warn bg-warn-soft px-2.5 py-1.5 text-[11px] text-warn">
+          {providerErrors.map((e) => `${e.provider}: ${e.message}`).join(" · ")}
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-gap sm:grid-cols-[150px_minmax(0,1fr)]">
         <aside className="space-y-2 rounded-card border border-hairline bg-surface p-2.5 text-xs" aria-label="Filter options">
           <div>

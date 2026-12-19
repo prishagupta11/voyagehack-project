@@ -1,40 +1,88 @@
+from datetime import datetime, timezone
 from typing import Any
 
 _OPTION_TOOLS = {
-    "search_flights": ("flight", "Flight options"),
-    "search_hotels": ("hotel", "Stay options"),
+    "search_flights": ("flights", "Flight options"),
+    "search_hotels": ("hotels", "Stay options"),
+    "search_buses": ("buses", "Bus options"),
+    "search_trains": ("trains", "Train options"),
     "search_transfers": ("transfer", "Transfer options"),
     "search_activities": ("activity", "Activity options"),
-    "compare_options": ("hotel", "Compared options"),
+    "compare_options": ("hotels", "Compared options"),
     "recommend_destinations": ("destination", "Destination ideas"),
 }
 
 
-def _normalize_option(item: dict[str, Any], kind_hint: str, idx: int) -> dict[str, Any]:
+def _minutes_ago(fetched_at: Any) -> int:
+    if not fetched_at:
+        return 0
+    try:
+        dt = datetime.fromisoformat(str(fetched_at).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return max(0, int((datetime.now(timezone.utc) - dt).total_seconds() // 60))
+    except Exception:
+        return 0
+
+
+def _normalize_option(item: dict[str, Any], kind_hint: str, idx: int, stale: bool = False) -> dict[str, Any]:
     details = item.get("details") if isinstance(item.get("details"), dict) else {}
+    raw_price = item.get("price")
+    if isinstance(raw_price, dict):
+        price_amount = raw_price.get("amount")
+        currency = raw_price.get("currency", "INR")
+    else:
+        price_amount = raw_price
+        currency = item.get("currency", "INR")
+
+    is_live = bool(item.get("is_live", False))
+    booking_url = item.get("booking_url")
+    availability = str(item.get("availability") or ("available" if item.get("available", True) else "sold_out"))
     return {
         "id": str(item.get("id") or item.get("place_id") or f"opt-{idx}"),
-        "kind": item.get("category") or kind_hint,
+        "kind": item.get("vertical") or item.get("category") or kind_hint,
         "title": item.get("title") or item.get("name") or item.get("destination") or "Option",
         "subtitle": (
             details.get("area")
             or details.get("airline")
+            or item.get("provider")
             or item.get("location")
             or item.get("why")
-            or item.get("destination")
             or ""
         ),
-        "price": str(item["price"]) if item.get("price") is not None else None,
-        "currency": item.get("currency", "INR"),
+        "price": str(price_amount) if price_amount is not None else None,
+        "currency": currency,
         "times": details.get("times") or details.get("departure_time"),
-        "duration_minutes": details.get("duration_min") or details.get("duration_minutes"),
-        "stops": details.get("stops"),
+        "duration_minutes": item.get("duration_minutes") or details.get("duration_min") or details.get("duration_minutes"),
+        "stops": item.get("stops") if item.get("stops") is not None else details.get("stops"),
         "rating": item.get("rating") if item.get("rating") is not None else details.get("rating"),
-        "availability": "Available" if item.get("available", True) else "Unavailable",
-        "source": item.get("source", "simulated"),
+        "availability": availability,
+        "is_live": is_live,
+        "is_redirect": False,
+        "stale": stale,
+        "source": "live" if is_live else str(item.get("source") or "simulated"),
+        "updated_minutes_ago": _minutes_ago(item.get("fetched_at")),
+        "action_label": "Book" if is_live and booking_url else None,
+        "action_url": booking_url if is_live else None,
+    }
+
+
+def _normalize_redirect(card: dict[str, Any], idx: int) -> dict[str, Any]:
+    return {
+        "id": f"redirect-{idx}-{card.get('provider', 'ext')}",
+        "kind": card.get("vertical") or "external",
+        "title": card.get("title") or f"Check price on {card.get('provider', 'provider')}",
+        "subtitle": f"External search · {card.get('provider', '')}",
+        "price": None,
+        "currency": "INR",
+        "availability": "unknown",
+        "is_live": True,
+        "is_redirect": True,
+        "stale": False,
+        "source": "external",
         "updated_minutes_ago": 0,
-        "action_label": "Select (Phase 12)",
-        "action_url": None,
+        "action_label": card.get("title") or f"Check price on {card.get('provider', 'provider')}",
+        "action_url": card.get("url"),
     }
 
 
@@ -45,18 +93,35 @@ def build_ui_blocks(tool_name: str, res: Any) -> list[dict[str, Any]]:
 
     if tool_name in _OPTION_TOOLS:
         kind_hint, heading = _OPTION_TOOLS[tool_name]
+        stale = bool(res.get("stale", False)) if isinstance(res, dict) else False
         raw_list: list[Any] = []
+        redirects: list[Any] = []
+        provider_errors: list[Any] = []
         if isinstance(res, list):
             raw_list = res
         elif isinstance(res, dict):
+            redirects = res.get("redirect_cards") or []
+            provider_errors = res.get("provider_errors") or []
             for key in ("offers", "options", "destinations", "results", "items"):
                 if isinstance(res.get(key), list):
                     raw_list = res[key]
                     break
         items = [
-            _normalize_option(x, kind_hint, i) for i, x in enumerate(raw_list) if isinstance(x, dict)
+            _normalize_option(x, kind_hint, i, stale=stale)
+            for i, x in enumerate(raw_list)
+            if isinstance(x, dict)
         ]
-        return [{"type": "options", "title": heading, "items": items}]
+        if not items and redirects:
+            items = [_normalize_redirect(c, i) for i, c in enumerate(redirects) if isinstance(c, dict)]
+        block: dict[str, Any] = {
+            "type": "options",
+            "title": heading,
+            "items": items,
+            "stale": stale,
+        }
+        if provider_errors:
+            block["provider_errors"] = provider_errors
+        return [block]
 
     if tool_name == "build_itinerary" and isinstance(res, dict):
         items = res.get("items") or []

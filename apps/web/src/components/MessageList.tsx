@@ -19,9 +19,17 @@ interface MessageListProps {
   onProposalUpdated: (action: PendingActionRecord) => void;
 }
 
-function renderBlock(block: UiBlock, idx: number) {
+function renderBlock(block: UiBlock, idx: number, onQuickReply: (text: string) => void) {
   if (block.type === "options") {
-    return <OptionsResultList key={`opt-${idx}`} title={block.title} items={block.items} />;
+    return (
+      <OptionsResultList
+        key={`opt-${idx}`}
+        title={block.title}
+        items={block.items}
+        providerErrors={block.provider_errors}
+        onRefresh={() => onQuickReply("Refresh options with live prices (bypass cache).")}
+      />
+    );
   }
   if (block.type === "itinerary_day") {
     const byDay = new Map<number, Array<Record<string, unknown>>>();
@@ -170,7 +178,7 @@ export function MessageList({
                 <p className="text-xs text-muted">Thinking...</p>
               ) : null}
 
-              {msg.uiBlocks.map((b, bIdx) => renderBlock(b, bIdx))}
+              {msg.uiBlocks.map((b, bIdx) => renderBlock(b, bIdx, onQuickReply))}
 
               {msg.proposals.map((action) => (
                 <ProposalCard

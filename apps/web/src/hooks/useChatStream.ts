@@ -4,7 +4,13 @@ import type { OptionCardProps } from "../components/OptionCard";
 import type { TripContext } from "../lib/formatTripContext";
 
 export type UiBlock =
-  | { type: "options"; title?: string; items: OptionCardProps[] }
+  | {
+      type: "options";
+      title?: string;
+      items: OptionCardProps[];
+      provider_errors?: Array<{ provider: string; message: string }>;
+      stale?: boolean;
+    }
   | { type: "itinerary_day"; title?: string; items: Array<Record<string, unknown>> }
   | { type: "summary"; title?: string; summary: Record<string, unknown> };
 

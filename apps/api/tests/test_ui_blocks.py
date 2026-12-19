@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.agent import loop
 from app.agent.ui_blocks import build_ui_blocks
+from app.config import settings
 from app.db import get_supabase
 from app.main import app
 
@@ -99,6 +100,7 @@ def test_chat_stream_emits_ui_blocks_sse(monkeypatch) -> None:
                 ]
             )
 
+    monkeypatch.setattr(settings, "demo_mode", True)
     monkeypatch.setattr(loop, "_default_llm_client", lambda: LLM())
     app.dependency_overrides[get_supabase] = lambda: sb
     try:

@@ -10,10 +10,10 @@ const ISO_TS_RE = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
 describe("UI blocks and states", () => {
   it("renders OptionCard without raw JSON or ISO timestamps", () => {
-    const html = renderToStaticMarkup(
+    const simHtml = renderToStaticMarkup(
       <OptionCard
         id="flt-1"
-        kind="flight"
+        kind="flights"
         title="IndiGo 6E-2041 DEL -> GOI"
         subtitle="IndiGo"
         price="5400.00"
@@ -22,20 +22,54 @@ describe("UI blocks and states", () => {
         duration_minutes={155}
         stops={0}
         rating={4.5}
-        availability="Available"
+        availability="available"
+        is_live={false}
         source="simulated"
         updated_minutes_ago={5}
       />
     );
-    expect(html).toContain("IndiGo 6E-2041");
-    expect(html).toContain("₹5,400");
-    expect(html).toContain("2h 35m");
-    expect(html).toContain("Non-stop");
-    expect(html).toContain("Updated 5 min ago");
-    expect(html).toContain("Simulated");
-    expect(html).toContain("Select (Phase 12)");
-    expect(html).not.toMatch(ISO_TS_RE);
-    expect(html).not.toContain('{"');
+    expect(simHtml).toContain("IndiGo 6E-2041");
+    expect(simHtml).toContain("₹5,400");
+    expect(simHtml).toContain("2h 35m");
+    expect(simHtml).toContain("Non-stop");
+    expect(simHtml).toContain("Updated 5 min ago");
+    expect(simHtml).toContain("Simulated");
+    expect(simHtml).not.toContain(">Book<");
+    expect(simHtml).not.toMatch(ISO_TS_RE);
+    expect(simHtml).not.toContain('{"');
+
+    const liveHtml = renderToStaticMarkup(
+      <OptionCard
+        id="flt-live"
+        kind="flights"
+        title="Air India AI-101"
+        price="6200.00"
+        currency="INR"
+        is_live={true}
+        source="live"
+        action_label="Book"
+        action_url="https://example.com/book"
+      />
+    );
+    expect(liveHtml).toContain("Live");
+    expect(liveHtml).toContain('rel="noopener noreferrer"');
+    expect(liveHtml).toContain(">Book</a>");
+
+    const redirectHtml = renderToStaticMarkup(
+      <OptionCard
+        id="red-1"
+        kind="flights"
+        title="Check price on Google Flights"
+        is_live={true}
+        is_redirect={true}
+        source="external"
+        action_label="Check price on Google Flights"
+        action_url="https://www.google.com/travel/flights?q=Flights+to+Goa"
+      />
+    );
+    expect(redirectHtml).toContain("Check price on Google Flights");
+    expect(redirectHtml).not.toContain("₹");
+    expect(redirectHtml).toContain('rel="noopener noreferrer"');
   });
 
   it("renders OptionsResultList filter controls and unavailable state", () => {
